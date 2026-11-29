@@ -1,0 +1,272 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [v0.15.0] - 2026-11-26
+
+### Added
+
+- Adopt @nlabrazi/nuxt-layer for Umami analytics and /api/health
+
+## [v0.14.12] - 2026-11-24
+
+### Changed
+
+- Remove unnecessary line breaks in extends configuration
+
+## [v0.14.11] - 2026-11-24
+
+### Changed
+
+- Update dependencies and renovate config
+
+## [v0.14.10] - 2026-11-22
+
+### Changed
+
+- Build and publish games-lab image to GHCR via nabster-ci
+
+## [v0.14.9] - 2026-11-22
+
+### Security
+
+- Mount npmrc BuildKit secret for @nlabrazi GitHub Packages
+
+## [v0.14.8] - 2026-11-20
+
+### Changed
+
+- Cleanup renovate config extends formatting
+
+## [v0.14.7] - 2026-11-20
+
+### Changed
+
+- Update renovate configuration
+
+## [v0.14.6] - 2026-11-19
+
+### Changed
+
+- Update tests to use mountSuspended and proper cleanup
+- Add tests for Starfield and home-catalog components
+- Update vitest config and dependencies
+
+### Fixed
+
+- Update coverage thresholds to 70%
+- Disable tailwindcss/nesting plugin in postcss
+
+## [v0.14.5] - 2026-11-18
+
+### Changed
+
+- Add test coverage configuration
+
+## [v0.14.4] - 2026-11-15
+
+### Changed
+
+- Simplify async function to sync
+- Remove renovate PR notification stage
+- Setup project configuration and update dependencies
+
+## [v0.14.3] - 2026-11-13
+
+### Changed
+
+- Add renovate configuration file
+
+## [v0.14.2] - 2026-09-20
+
+### Changed
+
+- Format touch controls configuration for better readability
+
+## [v0.14.1] - 2026-09-19
+
+### Changed
+
+- Add Jenkinsfile for CI pipeline
+
+## [v0.14.0] - 2026-09-12
+
+### Added
+
+- Add touch controls for DOS games with haptic feedback
+
+## [v0.13.0] - 2026-09-11
+
+### Added
+
+- Add cloud save functionality for ms-dos games
+- Refine mobile HUD and controls layout for Dungeon Quest and Street Fighter
+- Optimize touch controls layout, board scaling and haptics for Pixel Invaders and Puzzle Blocks
+- Add PWA manifest, fullscreen support and unified GameShell component
+
+### Changed
+
+- Fix css formatting and spacing consistency across game assets
+- Add test:all script to package.json
+- Configure Playwright and add mobile viewport E2E test suite
+
+## [v0.12.1] - 2026-05-26
+
+### Changed
+
+- Refactoring JsDosPlayer and useJsDosPlayer composables
+
+## [v0.12.0] - 2026-05-26
+
+### Added
+
+- Add new Vue components and tests for DosSaveToolbar, JsDosPlayer and ms-dos routing
+- Add jsDosLocalPersistence utils for managing local save bundles
+- Add DosAuthModal.vue and JsDosPlayer.vue components
+
+### Changed
+
+- Refactoring and cleaning up the codebase
+- Refactoring useDosSaveWorkflow composable to improve code readability and maintainability
+- Refactor Vue components and tests for better code organization and readability
+- Refactoring du composant JsDosPlayer.vue et de useJsDosPlayer.ts pour une meilleure structure et plus d'abstraction
+- Refactoring du composant JsDosPlayer pour utiliser le hook useVpsSync
+- Refactoring useDosAuth composable and its usage in JsDosPlayer.vue
+
+## [v0.11.0] - 2026-05-24
+
+### Added
+
+- Add support for anonymous browser-local saves in js-dos player
+
+## [v0.10.1] - 2026-05-24
+
+### Changed
+
+- Refactoring JsDosPlayer.vue to use multiple js-dos save database names
+
+## [v0.10.0] - 2026-05-24
+
+### Added
+
+- Add readJsDosSaveBundle function to handle reading from IndexedDB
+
+## [v0.9.1] - 2026-05-24
+
+### Changed
+
+- Update Vue imports and add keyboard focus handling to login dialog
+
+## [v0.9.0] - 2026-05-24
+
+### Added
+
+- Add logout functionality to JsDosPlayer.vue and update tests
+- Add fake-indexeddb package for testing IndexedDB functionality
+- Add tests for dos-user-saves-api.nuxt.test.ts
+- Add auth API tests using Vitest and Node Mock Http
+- Add tests for MS-DOS routing in Nuxt.js app
+- Add DOS_SAVES_API_TOKEN to runtimeConfig and .env.example
+- Add MS-DOS save storage management utilities and tests
+- Add findDosGame function to data/dosGames.ts and update getDosGame for route validation
+- Add new games to dosGames array
+
+### Changed
+
+- Rename ms-dos.vue to index.vue in games directory
+- Refactoring and adding new features for DOS games authentication and save management
+- Add DOS_SAVE_SESSION_SECRET to .env.example and nuxt.config.ts
+- Refactor MS-DOS page to use Vue composition API and NuxtLink for routing
+- Refactoring Dockerfile and docker-compose.yml for hot reload and improved build stages
+- Update dependencies and add tests for Dockerfile changes
+
+## [v0.8.0] - 2026-05-18
+
+### Added
+
+- Add DOS games directory and update .dockerignore, .env.example, nuxt.config.ts
+
+### Changed
+
+- Refactoring of dos-games API endpoint to return empty string instead of null
+
+## [v0.7.4] - 2026-05-18
+
+### Changed
+
+- Refactoring docker-compose file
+
+## [v0.7.3] - 2026-05-18
+
+### Changed
+
+- Refactor dos-game-bundles utils to handle DOS game bundles resolution and headers setting
+
+## [v0.7.2] - 2026-05-18
+
+### Changed
+
+- Add .gitignore for DOS games directory
+
+## [v0.7.1] - 2026-05-18
+
+### Changed
+
+- Update jsDosPathPrefix in nuxt.config.ts
+
+## [v0.7.0] - 2026-05-18
+
+### Added
+
+- Ajout de JsDosPlayer.vue et mise à jour des routes API pour gérer les jeux MS-DOS
+- Add new game to the list
+- Add mobile controls for gameplay experience on touch devices
+
+## [v0.6.0] - 2026-05-02
+
+### Added
+
+- Add request logging and utilities to server plugins
+
+### Changed
+
+- Update nuxt.config.ts to include Umami analytics script
+
+## [v0.5.0] - 2026-04-30
+
+### Added
+
+- Adding street-fighter
+
+## [v0.4.0] - 2026-04-30
+
+### Added
+
+- Add new game Puzzle Blocks and related Vue component
+
+## [v0.3.0] - 2026-04-30
+
+### Added
+
+- Add new game files for Dungeon Quest
+
+## [v0.2.0] - 2026-04-30
+
+### Added
+
+- Add new game Pixel Invaders
+
+## [v0.1.0] - 2026-04-28
+
+### Added
+
+- Add new files and update existing ones for Dockerized Nuxt.js application
+
+### Changed
+
+- First commit
