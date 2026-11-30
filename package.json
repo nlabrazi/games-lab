@@ -1,6 +1,7 @@
 {
   "name": "games-lab",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
@@ -40,7 +41,6 @@
     "type": "git",
     "url": "git+https://github.com/nlabrazi/games-lab.git"
   },
-  "license": "ISC",
   "bugs": {
     "url": "https://github.com/nlabrazi/games-lab/issues"
   },
