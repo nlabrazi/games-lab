@@ -62,6 +62,8 @@ interface MountPlayerOptions {
   persistResult?: Uint8Array | null
 }
 
+const mountedWrappers: Array<{ unmount: () => void }> = []
+
 const mountPlayer = async (options: MountPlayerOptions = {}) => {
   installLoadedJsDosScript()
 
@@ -103,6 +105,7 @@ const mountPlayer = async (options: MountPlayerOptions = {}) => {
       title: 'Lands of Lore: The Throne of Chaos',
     },
   })
+  mountedWrappers.push(wrapper)
 
   await waitFor(() => expect(dosMock).toHaveBeenCalled())
   await nextTick()
@@ -137,7 +140,12 @@ const readImportedSave = async (key: string) => {
   return new Uint8Array(storedValue)
 }
 
-afterEach(() => {
+afterEach(async () => {
+  while (mountedWrappers.length > 0) {
+    mountedWrappers.pop()?.unmount()
+  }
+  await nextTick()
+  clearSaveHashCache()
   cleanupJsDosAssets()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -223,6 +231,9 @@ describe('JsDosPlayer', () => {
   })
 
   it('imports a local save bundle into indexeddb and restarts js-dos', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }))
     const { dosMock, stopMock, wrapper } = await mountPlayer()
     const importedBytes = new Uint8Array([9, 8, 7, 6])
     const input = wrapper.get('input[type="file"]')
@@ -240,6 +251,7 @@ describe('JsDosPlayer', () => {
 
     await waitFor(() => expect(stopMock).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(dosMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
 
     const storedSave = await readImportedSave(bundleUrl)
     expect(Array.from(storedSave)).toEqual(Array.from(importedBytes))
@@ -295,6 +307,7 @@ describe('JsDosPlayer', () => {
         forceTouchControls: true,
       },
     })
+    mountedWrappers.push(wrapper)
 
     await waitFor(() => expect(dosMock).toHaveBeenCalled())
     await nextTick()
