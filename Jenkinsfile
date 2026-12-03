@@ -1,7 +1,7 @@
 @Library('nabster-ci') _
 
 standardNodePipeline(
-    image: 'node:22',
+    image: 'node:26',
     dockerImage: 'games-lab',
     dockerTarget: 'production'
 )

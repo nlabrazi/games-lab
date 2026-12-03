@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 
 COPY package*.json .npmrc ./
@@ -27,7 +27,7 @@ RUN npm run test
 RUN npm run build
 
 # Étape 2 : serveur de production (Node.js)
-FROM node:22-alpine AS production
+FROM node:26-alpine AS production
 
 WORKDIR /app
 
