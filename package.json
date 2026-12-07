@@ -24,19 +24,19 @@
     "test:all": "vitest run && playwright test"
   },
   "dependencies": {
-    "nuxt": "^4.7.0",
-    "vue": "^3.5.46"
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.47"
   },
   "devDependencies": {
-    "@nlabrazi/config-biome": "^0.2.0",
-    "@nlabrazi/config-playwright": "^0.1.0",
-    "@nlabrazi/config-vitest": "^0.2.5",
-    "@nlabrazi/nuxt-layer": "^0.1.0",
+    "@nlabrazi/config-biome": "^0.2.1",
+    "@nlabrazi/config-playwright": "^0.1.1",
+    "@nlabrazi/config-vitest": "^0.3.0",
+    "@nlabrazi/nuxt-layer": "^0.1.1",
     "@nlabrazi/tsconfig": "^0.1.0",
     "@nuxt/test-utils": "^4.4.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "vitest": "^5.1.2"
   },
   "repository": {
