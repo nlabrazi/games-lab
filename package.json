@@ -35,7 +35,9 @@
     "@nlabrazi/tsconfig": "^0.1.0",
     "@nuxt/test-utils": "^4.4.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
-    "fake-indexeddb": "^6.2.8"
+    "@vitest/coverage-v8": "^5.1.2",
+    "fake-indexeddb": "^6.2.8",
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",
