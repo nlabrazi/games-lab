@@ -4,12 +4,12 @@ test.describe('Games Lab V2 — BYOR Hub & Security', () => {
   test('imports local ROMs, persists library across reload, filters, and opens player route', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/', { waitUntil: 'networkidle' })
 
     await expect(page.getByRole('heading', { name: 'Games Lab' })).toBeVisible()
     await expect(page.getByText('Charge tes propres jeux (BYOR)')).toBeVisible()
 
-    const fileInput = page.locator('input[type="file"]')
+    const fileInput = page.getByLabel('Sélectionner des fichiers de jeux')
     await fileInput.setInputFiles([
       {
         name: 'Super_Mario_World_(USA).sfc',
@@ -38,16 +38,38 @@ test.describe('Games Lab V2 — BYOR Hub & Security', () => {
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
 
+    // Open Help & FAQ modal dialog and inspect controls/FAQ
+    await page.getByRole('button', { name: "Ouvrir l'aide, les contrôles et la FAQ" }).click()
+    await expect(page.getByRole('heading', { name: /Aide, Contrôles & FAQ/ })).toBeVisible()
+    await expect(page.getByText('Clavier AZERTY (FR)')).toBeVisible()
+    await page.getByRole('button', { name: "Fermer l'aide et la FAQ" }).click()
+
+    // Edit game tile description and verify it renders on the card
+    await page.getByRole('button', { name: 'Modifier la fiche du jeu' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Éditer la fiche' })).toBeVisible()
+    await page.locator('dialog.edit-game-dialog textarea').fill('Chef-d’œuvre 16-bit testé en E2E')
+    await page.getByRole('button', { name: 'Enregistrer la fiche' }).click()
+    await expect(page.getByText('Chef-d’œuvre 16-bit testé en E2E')).toBeVisible()
+
+    // Verify footer is rendered
+    await expect(page.getByRole('navigation', { name: 'Liens de pied de page' })).toBeVisible()
+
     // Open Cloud Sync modal dialog and dismiss
-    await page.getByRole('button', { name: /Sync Cloud|Cloud actif/ }).click()
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /Sync Cloud|Cloud actif/ })
+      .click()
     await expect(page.getByRole('heading', { name: 'Sync Cloud' })).toBeVisible()
     await page.getByRole('button', { name: 'Fermer la fenêtre Sync Cloud' }).click()
 
-    // Navigate to unified player route
-    await page.getByRole('link', { name: /Jouer/ }).first().click()
+    // Navigate to unified player route by clicking the tile title link
+    await page.getByRole('link', { name: 'Super Mario World' }).click()
     await expect(page).toHaveURL(/\/play\/[a-f0-9]{64}$/)
     await expect(page.getByRole('link', { name: 'Retour au hub' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Saves/ })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: "Afficher l'aide et les contrôles" }),
+    ).toBeVisible()
   })
 
   test('blocks unauthenticated access to /api/saves endpoints', async ({ request }) => {

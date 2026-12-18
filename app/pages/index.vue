@@ -23,6 +23,7 @@ const { configured, authenticated, refreshSession } = useCloudAuth()
 const selectedFilter = ref<SystemId | 'all' | 'favorites'>('all')
 const searchQuery = ref('')
 const cloudDialogOpen = ref(false)
+const helpDialogOpen = ref(false)
 const editingGame = ref<LibraryGame | null>(null)
 const editDialogOpen = ref(false)
 const feedbackMessage = ref('')
@@ -110,6 +111,15 @@ onMounted(async () => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="retro-btn-secondary text-sm"
+            aria-label="Ouvrir l'aide, les contrôles et la FAQ"
+            @click="helpDialogOpen = true"
+          >
+            ? Aide
+          </button>
+
           <button
             type="button"
             class="retro-btn-secondary text-sm"
@@ -239,7 +249,10 @@ onMounted(async () => {
       <StorageMeter :storage="storageInfo" :games-count="games.length" />
     </main>
 
+    <AppFooter @open-help="helpDialogOpen = true" @open-cloud-sync="cloudDialogOpen = true" />
+
     <CloudSyncDialog v-model:open="cloudDialogOpen" />
+    <HelpFaqDialog v-model:open="helpDialogOpen" />
     <EditGameDialog
       v-model:open="editDialogOpen"
       :game="editingGame"

@@ -1,8 +1,10 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import AppFooter from '../../app/components/AppFooter.vue'
 import CloudSyncDialog from '../../app/components/CloudSyncDialog.vue'
 import DropImportZone from '../../app/components/DropImportZone.vue'
 import EditGameDialog from '../../app/components/EditGameDialog.vue'
+import HelpFaqDialog from '../../app/components/HelpFaqDialog.vue'
 import LibraryGameCard from '../../app/components/LibraryGameCard.vue'
 import StorageMeter from '../../app/components/StorageMeter.vue'
 import SystemFilterBar from '../../app/components/SystemFilterBar.vue'
@@ -229,6 +231,48 @@ describe('CloudSyncDialog', () => {
         expect.objectContaining({ method: 'POST' }),
       )
     })
+
+    wrapper.unmount()
+  })
+})
+
+describe('HelpFaqDialog & AppFooter', () => {
+  it('renders keyboard AZERTY/QWERTY guide, BYOR summary, and FAQ accordion items', async () => {
+    const wrapper = await mountSuspended(HelpFaqDialog, {
+      props: { open: false },
+    })
+
+    const dialogEl = wrapper.find('dialog').element as HTMLDialogElement
+    dialogEl.showModal = vi.fn(() => dialogEl.setAttribute('open', ''))
+    dialogEl.close = vi.fn(() => {
+      dialogEl.removeAttribute('open')
+      dialogEl.dispatchEvent(new Event('close'))
+    })
+
+    await wrapper.setProps({ open: true })
+    expect(wrapper.text()).toContain('Aide, Contrôles & FAQ')
+    expect(wrapper.text()).toContain('Clavier AZERTY (FR)')
+    expect(wrapper.text()).toContain('W / X')
+    expect(wrapper.findAll('details').length).toBeGreaterThanOrEqual(4)
+
+    await wrapper.find('button[aria-label="Fermer l\'aide et la FAQ"]').trigger('click')
+    expect(dialogEl.close).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+  })
+
+  it('emits help and cloud sync actions from AppFooter', async () => {
+    const wrapper = await mountSuspended(AppFooter)
+    expect(wrapper.text()).toContain('Games Lab V2')
+    expect(wrapper.text()).toContain('Aucune ROM hébergée')
+
+    const helpBtn = wrapper.findAll('button').find((b) => b.text().includes('Aide'))
+    await helpBtn?.trigger('click')
+    expect(wrapper.emitted('openHelp')).toHaveLength(1)
+
+    const syncBtn = wrapper.findAll('button').find((b) => b.text().includes('Sync Cloud'))
+    await syncBtn?.trigger('click')
+    expect(wrapper.emitted('openCloudSync')).toHaveLength(1)
 
     wrapper.unmount()
   })

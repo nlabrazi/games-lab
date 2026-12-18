@@ -41,6 +41,7 @@ const loadError = ref('')
 const isPortrait = ref(false)
 const savesDrawerOpen = ref(false)
 const cloudDialogOpen = ref(false)
+const helpDialogOpen = ref(false)
 const dosRightClickArmed = ref(false)
 const toastMessage = ref('')
 const drawerStatusMessage = ref('')
@@ -526,6 +527,15 @@ onBeforeUnmount(async () => {
         </button>
 
         <button
+          type="button"
+          class="retro-btn-secondary px-2.5 py-1.5 text-xs"
+          aria-label="Afficher l'aide et les contrôles"
+          @click="helpDialogOpen = true"
+        >
+          ?
+        </button>
+
+        <button
           v-if="fullscreenSupported"
           type="button"
           class="retro-btn-secondary px-2.5 py-1.5 text-xs"
@@ -654,6 +664,7 @@ onBeforeUnmount(async () => {
     />
 
     <CloudSyncDialog v-model:open="cloudDialogOpen" />
+    <HelpFaqDialog v-model:open="helpDialogOpen" />
   </div>
 </template>
 
