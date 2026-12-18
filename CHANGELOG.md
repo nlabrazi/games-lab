@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Mobile-first retro-neon UI overhaul: portrait handheld touch gamepad (non-overlapping screen, draggable multi-touch D-pad, adaptive console layouts, haptics), landscape semi-transparent overlay, automatic Bluetooth controller detection (Gamepad API), and DOS virtual controls
   - Local SRAM + 3 quick Save State slots (with thumbnails) + 1-click export/import
   - Password-protected Cloud Save Sync (`/api/auth/*`, `/api/saves/[gameHash]/[slot]`) with `timingSafeEqual` verification, in-memory login rate limiting, HMAC-SHA256 `HttpOnly` session cookies, gzip compression, and optimistic `409` conflict detection
+  - Boxart game tiles with Libretro `Named_Boxarts` resolution, automatic Wikipedia FR/EN game description lookup (`/api/game-info`), custom cover/description editor dialog, Help/FAQ dialog (AZERTY/QWERTY guide), and compact icon footer
 
 ### Removed
 
