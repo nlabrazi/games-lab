@@ -6,7 +6,10 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <footer class="mt-8 border-t border-neon-cyan/20 bg-dark/80">
+  <footer
+    class="mt-auto border-t border-neon-cyan/20 bg-dark/90 backdrop-blur-md"
+    style="padding-bottom: env(safe-area-inset-bottom, 0px);"
+  >
     <div
       class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between"
     >

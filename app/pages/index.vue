@@ -89,7 +89,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="min-h-dvh pb-[max(2rem,env(safe-area-inset-bottom))]">
+  <div class="flex min-h-dvh flex-col">
     <header
       class="sticky top-0 z-30 border-b border-neon-cyan/20 bg-dark/90 backdrop-blur-md"
       style="padding-top: env(safe-area-inset-top, 0px);"
@@ -151,7 +151,7 @@ onMounted(async () => {
       </div>
     </header>
 
-    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
+    <main class="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6">
       <div
         v-if="feedbackMessage"
         role="status"
