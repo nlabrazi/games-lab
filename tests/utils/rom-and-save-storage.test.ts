@@ -1,0 +1,183 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  deleteLibraryGame,
+  GAMES_LAB_DB_NAME,
+  getLibraryGame,
+  getStorageUsageEstimate,
+  importRomFile,
+  listLibraryGames,
+  readRomBinary,
+  updateLibraryGame,
+} from '../../app/utils/rom-storage'
+import {
+  CloudSaveConflictError,
+  deleteLocalSlot,
+  listLocalSavesForGame,
+  loadLocalSlot,
+  pullSlotFromCloud,
+  pushSlotToCloud,
+  reconcileGameSaves,
+  saveLocalSlot,
+} from '../../app/utils/save-store'
+
+const clearIndexedDb = () =>
+  new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase(GAMES_LAB_DB_NAME)
+    req.onsuccess = () => resolve()
+    req.onerror = () => resolve()
+    req.onblocked = () => resolve()
+  })
+
+describe('rom-storage & save-store', () => {
+  beforeEach(async () => {
+    await clearIndexedDb()
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await clearIndexedDb()
+  })
+
+  it('imports, reads, updates, and deletes ROMs in local library (IDB fallback)', async () => {
+    const payload = new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05])
+    const file = new File([payload], 'Super_Mario_World_(USA).sfc', {
+      type: 'application/octet-stream',
+    })
+
+    const game = await importRomFile(file)
+    expect(game.systemId).toBe('snes')
+    expect(game.title).toBe('Super Mario World')
+    expect(game.sizeBytes).toBe(5)
+    expect(game.gameHash).toMatch(/^[a-f0-9]{64}$/)
+
+    const loadedBytes = await readRomBinary(game.gameHash)
+    expect(loadedBytes).toEqual(payload)
+
+    const listed = await listLibraryGames()
+    expect(listed).toHaveLength(1)
+
+    const updated = await updateLibraryGame(game.gameHash, {
+      title: 'SMW Kaizo',
+      favorite: true,
+      playTimeSeconds: 120,
+    })
+    expect(updated?.title).toBe('SMW Kaizo')
+    expect(updated?.favorite).toBe(true)
+
+    const usage = await getStorageUsageEstimate()
+    expect(usage.libraryBytes).toBe(5)
+
+    await saveLocalSlot({
+      gameHash: game.gameHash,
+      slot: 'sram',
+      data: new Uint8Array([9, 8, 7]),
+    })
+    expect(await listLocalSavesForGame(game.gameHash)).toHaveLength(1)
+
+    await deleteLibraryGame(game.gameHash, true)
+    expect(await getLibraryGame(game.gameHash)).toBeNull()
+    expect(await readRomBinary(game.gameHash)).toBeNull()
+    expect(await listLocalSavesForGame(game.gameHash)).toHaveLength(0)
+  })
+
+  it('rejects unsupported file formats and empty files on import', async () => {
+    const unknown = new File([new Uint8Array([1, 2])], 'notes.pdf')
+    await expect(importRomFile(unknown)).rejects.toThrow(/Format non reconnu/)
+
+    const empty = new File([], 'empty.gba')
+    await expect(importRomFile(empty)).rejects.toThrow(/vide/)
+  })
+
+  it('persists local saves, reconciles statuses, and handles cloud push/pull/conflict', async () => {
+    const hash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    const sramBytes = new Uint8Array([10, 20, 30, 40])
+
+    const saved = await saveLocalSlot({
+      gameHash: hash,
+      slot: 'sram',
+      data: sramBytes,
+      updatedAt: '2026-12-18T12:00:00.000Z',
+    })
+    expect(saved.sizeBytes).toBe(4)
+
+    const loaded = await loadLocalSlot(hash, 'sram')
+    expect(loaded?.data).toEqual(sramBytes)
+
+    // Mock cloud PUT success
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          save: {
+            gameHash: hash,
+            slot: 'sram',
+            size: 4,
+            sha256: 'server-sha-1',
+            updatedAt: '2026-12-18T12:00:00.000Z',
+            encoding: 'raw',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const cloudMeta = await pushSlotToCloud(saved, { gameTitle: 'Metroid', systemId: 'snes' })
+    expect(cloudMeta.sha256).toBe('server-sha-1')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    const afterPush = await loadLocalSlot(hash, 'sram')
+    expect(afterPush?.syncedSha256).toBe('server-sha-1')
+
+    const summaryInSync = reconcileGameSaves(
+      afterPush ? [afterPush] : [],
+      [cloudMeta],
+      ['sram', 'slot-1'],
+    )
+    expect(summaryInSync[0]?.status).toBe('in-sync')
+    expect(summaryInSync[1]?.status).toBe('in-sync')
+
+    // Mock 409 Conflict
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            serverMeta: {
+              gameHash: hash,
+              slot: 'sram',
+              size: 4,
+              sha256: 'server-sha-2',
+              updatedAt: '2026-12-18T14:00:00.000Z',
+              encoding: 'raw',
+            },
+          },
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    expect(afterPush).not.toBeNull()
+    if (!afterPush) return
+    await expect(pushSlotToCloud(afterPush)).rejects.toBeInstanceOf(CloudSaveConflictError)
+
+    // Mock cloud GET pull
+    const pulledBytes = new Uint8Array([99, 88, 77])
+    fetchSpy.mockResolvedValueOnce(
+      new Response(pulledBytes, {
+        status: 200,
+        headers: {
+          'x-save-encoding': 'raw',
+          'x-save-sha256': 'server-sha-2',
+          'x-save-updated-at': '2026-12-18T14:00:00.000Z',
+        },
+      }),
+    )
+
+    const pulled = await pullSlotFromCloud(hash, 'sram')
+    expect(pulled.data).toEqual(pulledBytes)
+    expect(pulled.syncedSha256).toBe('server-sha-2')
+
+    await deleteLocalSlot(hash, 'sram')
+    expect(await loadLocalSlot(hash, 'sram')).toBeNull()
+  })
+})
