@@ -53,12 +53,27 @@ describe('Home Hub (pages/index.vue) + useLibrary', () => {
       expect(wrapper.text()).toContain('Favoris (1)')
     })
 
-    // Rename
-    await wrapper.find('button[aria-label="Renommer le jeu"]').trigger('click')
-    await wrapper.find('input[type="text"]').setValue('Chrono Trigger FR')
-    await wrapper.find('article form').trigger('submit')
+    // Edit tile metadata via EditGameDialog
+    const dialogs = wrapper.findAll('dialog')
+    for (const d of dialogs) {
+      const el = d.element as HTMLDialogElement
+      el.showModal = vi.fn(() => el.setAttribute('open', ''))
+      el.close = vi.fn(() => {
+        el.removeAttribute('open')
+        el.dispatchEvent(new Event('close'))
+      })
+    }
+
+    await wrapper.find('button[aria-label="Modifier la fiche du jeu"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(wrapper.find('dialog.edit-game-dialog input[type="text"]').exists()).toBe(true)
+    })
+    await wrapper.find('dialog.edit-game-dialog input[type="text"]').setValue('Chrono Trigger FR')
+    await wrapper.find('dialog.edit-game-dialog textarea').setValue('RPG temporel culte')
+    await wrapper.find('dialog.edit-game-dialog form').trigger('submit')
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Chrono Trigger FR')
+      expect(wrapper.text()).toContain('RPG temporel culte')
     })
 
     // Search miss & match

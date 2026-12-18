@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { getSystemDefinition } from '~/data/systems'
 import type { LibraryGame } from '~/types/emulator'
+import { buildLibretroBoxartCandidates, getMonogram } from '~/utils/cover-art'
 import { formatBytes } from '~/utils/game-hash'
 
 const props = defineProps<{
@@ -10,14 +11,50 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggleFavorite: [gameHash: string]
-  rename: [gameHash: string, title: string]
+  edit: [game: LibraryGame]
   remove: [gameHash: string, deleteSaves: boolean]
 }>()
 
 const system = computed(() => getSystemDefinition(props.game.systemId))
-const isEditing = ref(false)
-const draftTitle = ref('')
 const confirmingDelete = ref(false)
+const candidateIndex = ref(0)
+const imageLoaded = ref(false)
+
+const coverCandidates = computed<string[]>(() => {
+  const list: string[] = []
+  if (props.game.coverUrl) {
+    list.push(props.game.coverUrl)
+  }
+  list.push(
+    ...buildLibretroBoxartCandidates(props.game.systemId, props.game.fileName, props.game.title),
+  )
+  return list
+})
+
+const activeCoverSrc = computed(() => coverCandidates.value[candidateIndex.value] ?? null)
+
+watch(
+  () => [props.game.coverUrl, props.game.title, props.game.systemId, props.game.fileName],
+  () => {
+    candidateIndex.value = 0
+    imageLoaded.value = false
+  },
+)
+
+const handleCoverLoad = () => {
+  imageLoaded.value = true
+}
+
+const handleCoverError = () => {
+  imageLoaded.value = false
+  candidateIndex.value += 1
+}
+
+const summaryText = computed(
+  () => props.game.description?.trim() || system.value.defaultDescription,
+)
+
+const monogram = computed(() => getMonogram(props.game.title))
 
 const formattedLastPlayed = computed(() => {
   if (!props.game.lastPlayedAt) return 'Jamais lancé'
@@ -33,20 +70,6 @@ const formattedLastPlayed = computed(() => {
   }
 })
 
-const startRename = () => {
-  draftTitle.value = props.game.title
-  isEditing.value = true
-  confirmingDelete.value = false
-}
-
-const commitRename = () => {
-  const next = draftTitle.value.trim()
-  if (next && next !== props.game.title) {
-    emit('rename', props.game.gameHash, next)
-  }
-  isEditing.value = false
-}
-
 const confirmRemove = (deleteSaves: boolean) => {
   emit('remove', props.game.gameHash, deleteSaves)
   confirmingDelete.value = false
@@ -55,69 +78,97 @@ const confirmRemove = (deleteSaves: boolean) => {
 
 <template>
   <article
-    class="retro-surface group relative flex flex-col justify-between overflow-hidden rounded-2xl transition-colors hover:border-neon-cyan/50"
+    class="game-tile retro-surface group relative flex flex-col overflow-hidden rounded-2xl transition-all hover:-translate-y-0.5 hover:border-neon-cyan/60 hover:shadow-xl hover:shadow-neon-cyan/10"
   >
+    <!-- Cover / Boxart media area -->
     <div
-      class="h-1.5 w-full"
-      :style="{ backgroundColor: system.accentColor }"
-      aria-hidden="true"
-    />
-
-    <div class="flex flex-1 flex-col p-4">
-      <div class="flex items-start justify-between gap-2">
+      class="cover-stage relative aspect-[16/10] w-full overflow-hidden border-b border-slate-700/60"
+      :style="{
+        background: `radial-gradient(circle at 30% 20%, ${system.accentColor}30, rgba(9, 13, 26, 0.96) 72%)`,
+      }"
+    >
+      <!-- Generated retro cartridge fallback (visible while loading or when no boxart matches) -->
+      <div
+        v-show="!imageLoaded || !activeCoverSrc"
+        class="cover-fallback flex h-full w-full flex-col items-center justify-center p-4 text-center"
+        aria-hidden="true"
+      >
         <span
-          class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-pixel text-[10px] leading-none"
+          class="font-pixel text-2xl tracking-wider opacity-90 sm:text-3xl"
           :style="{
-            borderColor: `${system.accentColor}80`,
-            backgroundColor: `${system.accentColor}1a`,
             color: system.accentColor,
+            textShadow: `0 0 18px ${system.accentColor}66`,
           }"
         >
-          {{ system.shortName }}
+          {{ monogram }}
         </span>
+        <span class="mt-2 font-mono text-xs uppercase tracking-widest text-slate-400">
+          {{ system.name }}
+        </span>
+      </div>
 
-        <button
-          type="button"
-          class="rounded-lg px-2 py-1 text-base leading-none transition-colors hover:bg-white/10"
-          :class="props.game.favorite ? 'text-neon-magenta' : 'text-slate-500 hover:text-slate-200'"
-          :aria-label="props.game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-          :aria-pressed="props.game.favorite"
-          @click="emit('toggleFavorite', props.game.gameHash)"
+      <!-- Real cover image (custom upload/URL or auto Libretro Named_Boxarts) -->
+      <img
+        v-if="activeCoverSrc"
+        :src="activeCoverSrc"
+        :alt="`Jaquette de ${props.game.title}`"
+        loading="lazy"
+        decoding="async"
+        class="absolute inset-0 h-full w-full object-contain p-2 transition-opacity duration-200"
+        :class="imageLoaded ? 'opacity-100' : 'opacity-0'"
+        @load="handleCoverLoad"
+        @error="handleCoverError"
+      />
+
+      <!-- Top-left system badge -->
+      <span
+        class="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center rounded-md border px-2 py-1 font-pixel text-[10px] leading-none backdrop-blur-md"
+        :style="{
+          borderColor: `${system.accentColor}99`,
+          backgroundColor: 'rgba(9, 13, 26, 0.82)',
+          color: system.accentColor,
+        }"
+      >
+        {{ system.shortName }}
+      </span>
+
+      <!-- Top-right favorite toggle (elevated above stretched link) -->
+      <button
+        type="button"
+        class="tile-action absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-full border border-slate-700/80 bg-dark/80 text-base leading-none backdrop-blur-md transition-colors hover:border-neon-magenta/60"
+        :class="props.game.favorite ? 'text-neon-magenta' : 'text-slate-400 hover:text-white'"
+        :aria-label="props.game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+        :aria-pressed="props.game.favorite"
+        @click.stop="emit('toggleFavorite', props.game.gameHash)"
+      >
+        {{ props.game.favorite ? '★' : '☆' }}
+      </button>
+    </div>
+
+    <!-- Tile body -->
+    <div class="flex flex-1 flex-col p-4">
+      <h3 class="text-base font-semibold leading-snug text-white">
+        <NuxtLink
+          :to="`/play/${props.game.gameHash}`"
+          class="card-link text-white no-underline group-hover:text-neon-cyan"
         >
-          {{ props.game.favorite ? '★' : '☆' }}
-        </button>
-      </div>
-
-      <div class="mt-3 flex-1">
-        <form v-if="isEditing" class="flex gap-1.5" @submit.prevent="commitRename">
-          <label class="sr-only" :for="`rename-${props.game.gameHash}`">Nouveau titre</label>
-          <input
-            :id="`rename-${props.game.gameHash}`"
-            v-model="draftTitle"
-            type="text"
-            maxlength="120"
-            class="min-w-0 flex-1 rounded-lg border border-neon-cyan bg-dark px-2.5 py-1 text-sm text-white"
-          />
-          <button type="submit" class="retro-btn-primary px-2.5 py-1 text-xs">OK</button>
-          <button
-            type="button"
-            class="retro-btn-secondary px-2 py-1 text-xs"
-            @click="isEditing = false"
-          >
-            ✕
-          </button>
-        </form>
-
-        <h3 v-else class="text-base font-semibold leading-snug text-white">
           {{ props.game.title }}
-        </h3>
+        </NuxtLink>
+      </h3>
 
-        <p class="mt-1.5 font-mono text-xs text-slate-400">
-          {{ formatBytes(props.game.sizeBytes) }} · {{ formattedLastPlayed }}
-        </p>
-      </div>
+      <p class="mt-1.5 line-clamp-2 flex-1 text-sm leading-relaxed text-slate-300">
+        {{ summaryText }}
+      </p>
 
-      <div v-if="confirmingDelete" class="mt-4 space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3">
+      <p class="mt-3 font-mono text-xs text-slate-400">
+        {{ formatBytes(props.game.sizeBytes) }} · {{ formattedLastPlayed }}
+      </p>
+
+      <!-- Two-step delete confirmation -->
+      <div
+        v-if="confirmingDelete"
+        class="tile-action mt-3 space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3"
+      >
         <p class="text-xs font-medium text-rose-200">Retirer ce jeu de l'appareil ?</p>
         <div class="flex flex-wrap gap-1.5">
           <button
@@ -144,32 +195,69 @@ const confirmRemove = (deleteSaves: boolean) => {
         </div>
       </div>
 
-      <div v-else class="mt-4 flex items-center gap-2">
-        <NuxtLink
-          :to="`/play/${props.game.gameHash}`"
-          class="retro-btn-primary flex-1 text-sm no-underline"
+      <!-- Footer actions -->
+      <footer v-else class="mt-3 flex items-center gap-2 border-t border-slate-700/50 pt-3">
+        <span
+          class="pointer-events-none inline-flex flex-1 items-center gap-1.5 text-sm font-semibold text-neon-cyan"
+          aria-hidden="true"
         >
           ▶ Jouer
-        </NuxtLink>
+        </span>
+
         <button
           type="button"
-          class="retro-btn-secondary px-2.5 text-sm"
-          title="Renommer"
-          aria-label="Renommer le jeu"
-          @click="startRename"
+          class="tile-action retro-btn-secondary px-2.5 py-1 text-xs"
+          title="Modifier la fiche et la jaquette"
+          aria-label="Modifier la fiche du jeu"
+          @click.stop="emit('edit', props.game)"
         >
-          ✎
+          ✎ Fiche
         </button>
+
         <button
           type="button"
-          class="retro-btn-secondary px-2.5 text-sm text-rose-300 hover:border-rose-400"
+          class="tile-action retro-btn-secondary px-2.5 py-1 text-xs text-rose-300 hover:border-rose-400"
           title="Supprimer de l'appareil"
           aria-label="Supprimer le jeu de l'appareil"
-          @click="confirmingDelete = true"
+          @click.stop="confirmingDelete = true"
         >
           🗑
         </button>
-      </div>
+      </footer>
     </div>
   </article>
 </template>
+
+<style scoped>
+.game-tile:has(a.card-link) {
+  position: relative;
+}
+
+.game-tile a.card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.game-tile a.card-link:focus-visible {
+  outline: none;
+}
+
+.game-tile:has(a.card-link:focus-visible) {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.tile-action {
+  position: relative;
+  z-index: 2;
+}
+
+.cover-fallback {
+  background-image:
+    linear-gradient(rgba(0, 255, 245, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 255, 245, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+</style>

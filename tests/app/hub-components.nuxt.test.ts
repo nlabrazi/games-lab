@@ -2,6 +2,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudSyncDialog from '../../app/components/CloudSyncDialog.vue'
 import DropImportZone from '../../app/components/DropImportZone.vue'
+import EditGameDialog from '../../app/components/EditGameDialog.vue'
 import LibraryGameCard from '../../app/components/LibraryGameCard.vue'
 import StorageMeter from '../../app/components/StorageMeter.vue'
 import SystemFilterBar from '../../app/components/SystemFilterBar.vue'
@@ -85,31 +86,73 @@ describe('SystemFilterBar', () => {
 })
 
 describe('LibraryGameCard', () => {
-  it('supports favorite toggle, inline rename, and two-step delete confirmation', async () => {
+  it('renders cover boxart fallback, description, favorite toggle, edit trigger, and delete confirmation', async () => {
     const firstGame = sampleGames[0]
     expect(firstGame).toBeDefined()
     if (!firstGame) return
 
     const wrapper = await mountSuspended(LibraryGameCard, {
-      props: { game: firstGame },
+      props: {
+        game: {
+          ...firstGame,
+          description: 'Exploration spatiale culte sur SNES.',
+        },
+      },
     })
 
     expect(wrapper.text()).toContain('Super Metroid')
+    expect(wrapper.text()).toContain('Exploration spatiale culte sur SNES.')
     expect(wrapper.text()).toContain('SNES')
+    expect(wrapper.find('img').attributes('src')).toContain('thumbnails.libretro.com')
 
     await wrapper.find('button[aria-label="Retirer des favoris"]').trigger('click')
-    expect(wrapper.emitted('toggleFavorite')?.[0]).toEqual([sampleGames[0]?.gameHash])
+    expect(wrapper.emitted('toggleFavorite')?.[0]).toEqual([firstGame.gameHash])
 
-    await wrapper.find('button[aria-label="Renommer le jeu"]').trigger('click')
-    await wrapper.find('input[type="text"]').setValue('Super Metroid Zero')
-    await wrapper.find('form').trigger('submit')
-    expect(wrapper.emitted('rename')?.[0]).toEqual([sampleGames[0]?.gameHash, 'Super Metroid Zero'])
+    await wrapper.find('button[aria-label="Modifier la fiche du jeu"]').trigger('click')
+    expect(wrapper.emitted('edit')?.[0]?.[0]).toMatchObject({ gameHash: firstGame.gameHash })
 
     await wrapper.find('button[aria-label="Supprimer le jeu de l\'appareil"]').trigger('click')
     expect(wrapper.text()).toContain('Retirer ce jeu')
     const romAndSavesBtn = wrapper.findAll('button').find((b) => b.text().includes('ROM + saves'))
     await romAndSavesBtn?.trigger('click')
-    expect(wrapper.emitted('remove')?.[0]).toEqual([sampleGames[0]?.gameHash, true])
+    expect(wrapper.emitted('remove')?.[0]).toEqual([firstGame.gameHash, true])
+
+    wrapper.unmount()
+  })
+})
+
+describe('EditGameDialog', () => {
+  it('edits title, brief description, and cover URL', async () => {
+    const firstGame = sampleGames[0]
+    expect(firstGame).toBeDefined()
+    if (!firstGame) return
+
+    const wrapper = await mountSuspended(EditGameDialog, {
+      props: { open: false, game: firstGame },
+    })
+
+    const dialogEl = wrapper.find('dialog').element as HTMLDialogElement
+    dialogEl.showModal = vi.fn(() => dialogEl.setAttribute('open', ''))
+    dialogEl.close = vi.fn(() => {
+      dialogEl.removeAttribute('open')
+      dialogEl.dispatchEvent(new Event('close'))
+    })
+
+    await wrapper.setProps({ open: true })
+    const inputs = wrapper.findAll('input[type="text"]')
+    await inputs[0]?.setValue('Super Metroid Redux')
+    await wrapper.find('textarea').setValue('Mon meilleur run 100%')
+    await inputs[1]?.setValue('https://example.com/metroid.png')
+    await wrapper.find('form').trigger('submit')
+
+    expect(wrapper.emitted('save')?.[0]).toEqual([
+      firstGame.gameHash,
+      {
+        title: 'Super Metroid Redux',
+        description: 'Mon meilleur run 100%',
+        coverUrl: 'https://example.com/metroid.png',
+      },
+    ])
 
     wrapper.unmount()
   })

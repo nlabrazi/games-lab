@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useCloudAuth } from '~/composables/useCloudAuth'
 import { useLibrary } from '~/composables/useLibrary'
 import { getSystemDefinition } from '~/data/systems'
-import type { SystemId } from '~/types/emulator'
+import type { LibraryGame, SystemId } from '~/types/emulator'
 import { formatBytes } from '~/utils/game-hash'
 
 const {
@@ -14,7 +14,7 @@ const {
   refreshLibrary,
   importFiles,
   toggleFavorite,
-  renameGame,
+  updateGameDetails,
   removeGame,
 } = useLibrary()
 
@@ -23,9 +23,24 @@ const { configured, authenticated, refreshSession } = useCloudAuth()
 const selectedFilter = ref<SystemId | 'all' | 'favorites'>('all')
 const searchQuery = ref('')
 const cloudDialogOpen = ref(false)
+const editingGame = ref<LibraryGame | null>(null)
+const editDialogOpen = ref(false)
 const feedbackMessage = ref('')
 const importErrors = ref<Array<{ fileName: string; message: string }>>([])
 const importZoneRef = ref<{ openPicker: () => void } | null>(null)
+
+const openEditGame = (game: LibraryGame) => {
+  editingGame.value = game
+  editDialogOpen.value = true
+}
+
+const handleSaveGameDetails = async (
+  gameHash: string,
+  details: { title: string; description: string; coverUrl: string },
+) => {
+  await updateGameDetails(gameHash, details)
+  feedbackMessage.value = `Fiche de « ${details.title} » mise à jour.`
+}
 
 const lastPlayedGame = computed(
   () => games.value.find((game) => game.lastPlayedAt !== null) ?? null,
@@ -204,14 +219,14 @@ onMounted(async () => {
 
         <div
           v-else
-          class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
         >
           <LibraryGameCard
             v-for="game in filteredGames"
             :key="game.gameHash"
             :game="game"
             @toggle-favorite="toggleFavorite"
-            @rename="renameGame"
+            @edit="openEditGame"
             @remove="removeGame"
           />
         </div>
@@ -225,5 +240,10 @@ onMounted(async () => {
     </main>
 
     <CloudSyncDialog v-model:open="cloudDialogOpen" />
+    <EditGameDialog
+      v-model:open="editDialogOpen"
+      :game="editingGame"
+      @save="handleSaveGameDetails"
+    />
   </div>
 </template>
