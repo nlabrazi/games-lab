@@ -11,8 +11,8 @@
 - 📦 **100% BYOR & On-Device Library (OPFS + IndexedDB)**: Your ROMs never leave your device. Import once from phone or PC — files are cached locally in the browser's Origin Private File System (with IndexedDB fallback), fingerprinted via SHA-256 (`gameHash`), and displayed as boxart tiles with auto-resolved covers/descriptions and inline card editing.
 - ❓ **Built-in Help, Controls & FAQ**: Accessible from the hub header, compact icon footer, and player top bar, including AZERTY/QWERTY keyboard mappings, touch/Bluetooth usage, and BYOR FAQ.
 - 🎮 **Multi-Engine Browser Emulation**:
-  - **Consoles (`Nostalgist.js` / Libretro WASM)**: Game Boy (`gambatte`), Game Boy Color (`gambatte`), Game Boy Advance (`mgba`), Super Nintendo (`snes9x`), NES (`fceumm`), Mega Drive, Master System, and Game Gear (`genesis_plus_gx`).
-  - **MS-DOS (`js-dos` v8)**: Load any local `.jsdos` bundle directly from your on-device library.
+  - **Consoles (`Nostalgist.js` / Libretro WASM)**: Game Boy (`gambatte`), Game Boy Color (`gambatte`), Game Boy Advance (`mgba`), Super Nintendo (`snes9x`), NES (`fceumm`), Mega Drive, Master System, and Game Gear (`genesis_plus_gx`) — including auto-extraction of zipped console ROMs.
+  - **MS-DOS (`js-dos` v8 + `fflate`)**: Load `.jsdos` bundles **or raw MS-DOS `.zip` archives** directly (automatic executable ranking, in-browser `.jsdos` bundling, live executable switcher, relative mobile touch trackpad with drag/2-finger right click, and per-game custom touch shortcuts).
 - 📱 **Smartphone-First Controls & Bluetooth Gamepad Support**:
   - **Portrait handheld dock** (game viewport on top with zero overlap, draggable multi-touch D-pad with diagonals, adaptive face/shoulder buttons per console, haptic feedback, quick save/load & ×2 fast-forward).
   - **Landscape overlay** for full-screen play.
@@ -36,15 +36,13 @@
 | **Mega Drive / Genesis** | `.md`, `.gen`, `.smd` | Libretro `genesis_plus_gx` |
 | **Master System** | `.sms` | Libretro `genesis_plus_gx` |
 | **Game Gear** | `.gg` | Libretro `genesis_plus_gx` |
-| **MS-DOS** | `.jsdos` | `js-dos` v8 |
+| **MS-DOS** | `.jsdos`, `.zip` | `js-dos` v8 (+ dynamic `.zip` bundler) |
 
 ---
 
-## 🚀 Roadmap (Milestone 2)
+## 🚀 Roadmap (Next Milestones)
 
 - Stronger game tiles & unified community metadata source (**ScreenScraper** by ROM hash for FR boxarts/synopses or **IGDB** via `.env` API keys — cover, synopsis, genre, release year)
-- Import raw MS-DOS `.zip` archives with in-browser executable picker (`.exe` / `.bat`)
-- Relative touch trackpad & customizable shortcut profiles for DOS / PC titles
 - PlayStation 1 (`pcsx_rearmed`) with local OPFS BIOS import (`.chd` / `.pbp` / `.bin`)
 - Experimental lightweight Windows 95 / pre-XP PC support (`.img` / `.vhd` in OPFS + `COOP`/`COEP`) and `ScummVM`
 

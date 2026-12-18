@@ -131,8 +131,8 @@ onBeforeUnmount(() => {
         <h2 class="font-pixel text-[11px] text-neon-magenta">Le principe de Games Lab (BYOR)</h2>
         <p class="mt-2 leading-relaxed text-slate-300">
           <strong>Games Lab</strong> est ton hub rétro-gaming personnel dans le navigateur pour rejouer à tes vieux jeux
-          <strong>consoles (GB, GBC, GBA, SNES, NES, Mega Drive, Master System, Game Gear)</strong> et
-          <strong>MS-DOS (.jsdos)</strong> sur PC comme sur smartphone — sans rien installer et sans héberger tes ROMs sur un serveur.
+          <strong>consoles (GB, GBC, GBA, SNES, NES, Mega Drive, Master System, Game Gear — même zippés)</strong> et
+          <strong>MS-DOS (.jsdos ou .zip bruts)</strong> sur PC comme sur smartphone — sans rien installer et sans héberger tes ROMs sur un serveur.
         </p>
       </section>
 
@@ -172,10 +172,11 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <div class="rounded-xl border border-slate-700/70 bg-dark/70 p-3.5">
-            <p class="font-semibold text-white">💾 Jeux MS-DOS (.jsdos)</p>
+            <p class="font-semibold text-white">💾 Jeux MS-DOS (.zip &amp; .jsdos)</p>
             <p class="mt-1 leading-relaxed">
-              Clavier &amp; souris natifs sur PC. Sur mobile, utilise le bouton <strong>Clic droit</strong>, le sélecteur de profil
-              (RPG / Action) et le bouton <strong>Clavier</strong> pour taper des commandes.
+              Charge directement un <strong>.zip DOS brut</strong> (l’exécutable principal est détecté et modifiable à tout moment).
+              Sur mobile : <strong>Trackpad relatif</strong> (glisser = curseur, 2 doigts = clic droit, Drag), Pad directionnel,
+              clavier virtuel et onglet <strong>Perso</strong> pour tes raccourcis par jeu.
             </p>
           </div>
         </div>
