@@ -1,4 +1,4 @@
-import { detectSystemFromFileName, formatGameTitle } from '~/data/systems'
+import { detectSystemFromFileName, formatGameTitle, getSystemDefinition } from '~/data/systems'
 import type { LibraryGame, StorageUsageEstimate, SystemId } from '~/types/emulator'
 import { computeRomFingerprint } from './game-hash'
 
@@ -172,6 +172,7 @@ export const importRomFile = async (
   }
 
   const now = new Date().toISOString()
+  const system = getSystemDefinition(systemId)
   const record: LibraryGame = existing
     ? {
         ...existing,
@@ -179,11 +180,13 @@ export const importRomFile = async (
         systemId,
         sizeBytes: file.size,
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
+        description: existing.description ?? system.defaultDescription,
       }
     : {
         id: gameHash,
         gameHash,
         title: formatGameTitle(file.name),
+        description: system.defaultDescription,
         fileName: file.name,
         systemId,
         sizeBytes: file.size,
@@ -223,7 +226,16 @@ export const readRomBinary = async (gameHash: string): Promise<Uint8Array | null
 export const updateLibraryGame = async (
   gameHash: string,
   patch: Partial<
-    Pick<LibraryGame, 'title' | 'favorite' | 'lastPlayedAt' | 'playTimeSeconds' | 'systemId'>
+    Pick<
+      LibraryGame,
+      | 'title'
+      | 'description'
+      | 'coverUrl'
+      | 'favorite'
+      | 'lastPlayedAt'
+      | 'playTimeSeconds'
+      | 'systemId'
+    >
   >,
 ): Promise<LibraryGame | null> => {
   const existing = await getLibraryGame(gameHash)
@@ -233,6 +245,8 @@ export const updateLibraryGame = async (
     ...existing,
     ...patch,
     title: patch.title !== undefined ? patch.title.trim() || existing.title : existing.title,
+    description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl.trim() || undefined : existing.coverUrl,
   }
   await withStore(LIBRARY_STORE, 'readwrite', (store) => store.put(updated))
   return updated

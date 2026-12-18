@@ -30,12 +30,16 @@ export interface SystemDefinition {
   gamepadLayout: GamepadLayout
   sramType?: 'srm' | 'sav'
   supportsSaveStates: boolean
+  libretroThumbnailDir?: string
+  defaultDescription: string
 }
 
 export interface LibraryGame {
   id: string
   gameHash: string
   title: string
+  description?: string
+  coverUrl?: string
   fileName: string
   systemId: SystemId
   sizeBytes: number

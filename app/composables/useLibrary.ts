@@ -74,6 +74,14 @@ export const useLibrary = () => {
     await refreshLibrary()
   }
 
+  const updateGameDetails = async (
+    gameHash: string,
+    details: { title: string; description: string; coverUrl: string },
+  ) => {
+    await updateLibraryGame(gameHash, details)
+    await refreshLibrary()
+  }
+
   const touchLastPlayed = async (gameHash: string, addSeconds = 0) => {
     const current = games.value.find((game) => game.gameHash === gameHash)
     await updateLibraryGame(gameHash, {
@@ -97,6 +105,7 @@ export const useLibrary = () => {
     importFiles,
     toggleFavorite,
     renameGame,
+    updateGameDetails,
     touchLastPlayed,
     removeGame,
   }
