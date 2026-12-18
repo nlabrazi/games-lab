@@ -261,17 +261,15 @@ describe('HelpFaqDialog & AppFooter', () => {
     wrapper.unmount()
   })
 
-  it('emits help and cloud sync actions from AppFooter', async () => {
+  it('emits help and cloud sync actions from AppFooter icon controls', async () => {
     const wrapper = await mountSuspended(AppFooter)
-    expect(wrapper.text()).toContain('Games Lab V2')
-    expect(wrapper.text()).toContain('Aucune ROM hébergée')
+    expect(wrapper.text()).toContain('Games Lab')
+    expect(wrapper.text()).toContain('BYOR')
 
-    const helpBtn = wrapper.findAll('button').find((b) => b.text().includes('Aide'))
-    await helpBtn?.trigger('click')
+    await wrapper.find('button[aria-label="Aide, contrôles et FAQ"]').trigger('click')
     expect(wrapper.emitted('openHelp')).toHaveLength(1)
 
-    const syncBtn = wrapper.findAll('button').find((b) => b.text().includes('Sync Cloud'))
-    await syncBtn?.trigger('click')
+    await wrapper.find('button[aria-label="Ouvrir Sync Cloud"]').trigger('click')
     expect(wrapper.emitted('openCloudSync')).toHaveLength(1)
 
     wrapper.unmount()
