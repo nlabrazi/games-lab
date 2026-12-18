@@ -23,12 +23,24 @@ describe('Home Hub (pages/index.vue) + useLibrary', () => {
   })
 
   it('imports ROMs into local library, filters them, toggles favorites, and deletes them', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ configured: false, authenticated: false }), {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/game-info')) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            description:
+              'Chrono Trigger est un jeu vidéo de rôle développé par Square sur Super Nintendo.',
+            source: 'wikipedia-fr',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ configured: false, authenticated: false }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      }),
-    )
+      })
+    })
 
     const wrapper = await mountSuspended(IndexPage)
     await vi.waitFor(() => {

@@ -12,6 +12,41 @@ export interface ImportBatchResult {
   errors: Array<{ fileName: string; message: string }>
 }
 
+interface GameInfoApiResponse {
+  found: boolean
+  description: string
+  thumbnailUrl?: string
+}
+
+const LEGACY_SYSTEM_BLURB_PATTERNS = [
+  'mGBA avec gâchettes',
+  'Snes9x — pad',
+  'FCEUmm — jouable',
+  'Genesis Plus GX',
+  'sauvegarde SRAM et Save States rapides inclus',
+  'mode portrait tactile sur smartphone',
+  'pad 6 boutons',
+  'format compact taillé pour le jeu sur smartphone',
+  'Archive PC MS-DOS (.jsdos) avec sauvegarde disque persistante',
+]
+
+export const isLegacySystemBlurb = (description?: string): boolean => {
+  if (!description) return false
+  return LEGACY_SYSTEM_BLURB_PATTERNS.some((pattern) => description.includes(pattern))
+}
+
+export const fetchGameInfoFromApi = async (
+  title: string,
+  systemId: SystemId,
+): Promise<GameInfoApiResponse> => {
+  const params = new URLSearchParams({ title, system: systemId })
+  const response = await fetch(`/api/game-info?${params.toString()}`)
+  if (!response.ok) {
+    return { found: false, description: '' }
+  }
+  return (await response.json()) as GameInfoApiResponse
+}
+
 export const useLibrary = () => {
   const games = useState<LibraryGame[]>('library-games', () => [])
   const isLoading = useState<boolean>('library-loading', () => false)
@@ -23,6 +58,27 @@ export const useLibrary = () => {
     persisted: false,
   }))
 
+  const enrichSingleGame = async (game: LibraryGame): Promise<void> => {
+    try {
+      const info = await fetchGameInfoFromApi(game.title, game.systemId)
+      const nextDescription = info.found
+        ? info.description
+        : isLegacySystemBlurb(game.description)
+          ? ''
+          : (game.description ?? '')
+
+      await updateLibraryGame(game.gameHash, {
+        description: nextDescription,
+        descriptionChecked: true,
+        fallbackCoverUrl: info.thumbnailUrl ?? game.fallbackCoverUrl,
+      })
+    } catch {
+      if (isLegacySystemBlurb(game.description)) {
+        await updateLibraryGame(game.gameHash, { description: '' }).catch(() => undefined)
+      }
+    }
+  }
+
   const refreshLibrary = async () => {
     if (import.meta.server) return
     isLoading.value = true
@@ -30,6 +86,19 @@ export const useLibrary = () => {
       const [items, estimate] = await Promise.all([listLibraryGames(), getStorageUsageEstimate()])
       games.value = items
       storageInfo.value = estimate
+
+      // Clean legacy emulator blurbs and lazily enrich missing real game descriptions
+      const needsEnrichment = items.filter(
+        (game) =>
+          isLegacySystemBlurb(game.description) ||
+          (!game.description?.trim() && !game.descriptionChecked),
+      )
+
+      if (needsEnrichment.length > 0) {
+        void Promise.all(needsEnrichment.map((game) => enrichSingleGame(game))).then(async () => {
+          games.value = await listLibraryGames()
+        })
+      }
     } finally {
       isLoading.value = false
     }
@@ -78,7 +147,10 @@ export const useLibrary = () => {
     gameHash: string,
     details: { title: string; description: string; coverUrl: string },
   ) => {
-    await updateLibraryGame(gameHash, details)
+    await updateLibraryGame(gameHash, {
+      ...details,
+      descriptionChecked: true,
+    })
     await refreshLibrary()
   }
 

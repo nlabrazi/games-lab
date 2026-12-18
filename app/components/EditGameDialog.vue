@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { getSystemDefinition } from '~/data/systems'
+import { fetchGameInfoFromApi } from '~/composables/useLibrary'
 import type { LibraryGame } from '~/types/emulator'
 import { resizeImageFileToDataUrl } from '~/utils/cover-art'
 
@@ -25,14 +25,38 @@ const draftTitle = ref('')
 const draftDescription = ref('')
 const draftCoverUrl = ref('')
 const uploadError = ref('')
+const isLookingUpInfo = ref(false)
+const lookupFeedback = ref('')
 
 const hydrateForm = (game: LibraryGame | null) => {
   if (!game) return
-  const system = getSystemDefinition(game.systemId)
   draftTitle.value = game.title
-  draftDescription.value = game.description ?? system.defaultDescription
+  draftDescription.value = game.description ?? ''
   draftCoverUrl.value = game.coverUrl ?? ''
   uploadError.value = ''
+  lookupFeedback.value = ''
+}
+
+const handleLookupDescription = async () => {
+  if (!props.game || !draftTitle.value.trim() || isLookingUpInfo.value) return
+  isLookingUpInfo.value = true
+  lookupFeedback.value = ''
+  try {
+    const info = await fetchGameInfoFromApi(draftTitle.value.trim(), props.game.systemId)
+    if (info.found && info.description) {
+      draftDescription.value = info.description
+      if (!draftCoverUrl.value && info.thumbnailUrl) {
+        draftCoverUrl.value = info.thumbnailUrl
+      }
+      lookupFeedback.value = 'Description récupérée depuis Wikipédia.'
+    } else {
+      lookupFeedback.value = 'Aucune fiche Wikipédia trouvée pour ce titre.'
+    }
+  } catch {
+    lookupFeedback.value = 'Impossible de contacter Wikipédia pour le moment.'
+  } finally {
+    isLookingUpInfo.value = false
+  }
 }
 
 const closeDialog = () => {
@@ -162,17 +186,30 @@ onBeforeUnmount(() => {
         </div>
 
         <div>
-          <label :for="descInputId" class="block text-sm font-medium text-slate-200">
-            Brève description
-          </label>
+          <div class="flex items-center justify-between gap-2">
+            <label :for="descInputId" class="block text-sm font-medium text-slate-200">
+              Description du jeu
+            </label>
+            <button
+              type="button"
+              class="retro-btn-secondary px-2.5 py-1 text-xs text-neon-cyan"
+              :disabled="isLookingUpInfo || !draftTitle.trim()"
+              @click="handleLookupDescription"
+            >
+              {{ isLookingUpInfo ? 'Recherche...' : '✨ Wikipédia' }}
+            </button>
+          </div>
           <textarea
             :id="descInputId"
             v-model="draftDescription"
             rows="3"
-            maxlength="240"
-            placeholder="Ex. Action-RPG culte, partie en cours au 3e donjon..."
+            maxlength="320"
+            placeholder="Synopsis ou résumé du jeu (rempli automatiquement via Wikipédia si trouvé)..."
             class="mt-1.5 w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:border-neon-cyan"
           />
+          <p v-if="lookupFeedback" class="mt-1 text-xs text-slate-400">
+            {{ lookupFeedback }}
+          </p>
         </div>
 
         <div class="space-y-2">

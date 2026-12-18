@@ -28,6 +28,9 @@ const coverCandidates = computed<string[]>(() => {
   list.push(
     ...buildLibretroBoxartCandidates(props.game.systemId, props.game.fileName, props.game.title),
   )
+  if (props.game.fallbackCoverUrl) {
+    list.push(props.game.fallbackCoverUrl)
+  }
   return list
 })
 
@@ -50,9 +53,7 @@ const handleCoverError = () => {
   candidateIndex.value += 1
 }
 
-const summaryText = computed(
-  () => props.game.description?.trim() || system.value.defaultDescription,
-)
+const summaryText = computed(() => props.game.description?.trim() ?? '')
 
 const monogram = computed(() => getMonogram(props.game.title))
 
@@ -156,9 +157,13 @@ const confirmRemove = (deleteSaves: boolean) => {
         </NuxtLink>
       </h3>
 
-      <p class="mt-1.5 line-clamp-2 flex-1 text-sm leading-relaxed text-slate-300">
+      <p
+        v-if="summaryText"
+        class="mt-1.5 line-clamp-3 flex-1 text-sm leading-relaxed text-slate-300"
+      >
         {{ summaryText }}
       </p>
+      <div v-else class="flex-1" />
 
       <p class="mt-3 font-mono text-xs text-slate-400">
         {{ formatBytes(props.game.sizeBytes) }} · {{ formattedLastPlayed }}

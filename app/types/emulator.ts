@@ -31,7 +31,6 @@ export interface SystemDefinition {
   sramType?: 'srm' | 'sav'
   supportsSaveStates: boolean
   libretroThumbnailDir?: string
-  defaultDescription: string
 }
 
 export interface LibraryGame {
@@ -39,7 +38,9 @@ export interface LibraryGame {
   gameHash: string
   title: string
   description?: string
+  descriptionChecked?: boolean
   coverUrl?: string
+  fallbackCoverUrl?: string
   fileName: string
   systemId: SystemId
   sizeBytes: number
