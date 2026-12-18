@@ -11,7 +11,10 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [gameHash: string, details: { title: string; description: string; coverUrl: string }]
+  save: [
+    gameHash: string,
+    details: { title: string; description: string; coverUrl: string; dosExecutable?: string },
+  ]
 }>()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
@@ -20,10 +23,12 @@ const titleId = useId()
 const titleInputId = useId()
 const descInputId = useId()
 const coverInputId = useId()
+const exeSelectId = useId()
 
 const draftTitle = ref('')
 const draftDescription = ref('')
 const draftCoverUrl = ref('')
+const draftDosExecutable = ref('')
 const uploadError = ref('')
 const isLookingUpInfo = ref(false)
 const lookupFeedback = ref('')
@@ -33,6 +38,7 @@ const hydrateForm = (game: LibraryGame | null) => {
   draftTitle.value = game.title
   draftDescription.value = game.description ?? ''
   draftCoverUrl.value = game.coverUrl ?? ''
+  draftDosExecutable.value = game.dosExecutable ?? ''
   uploadError.value = ''
   lookupFeedback.value = ''
 }
@@ -89,6 +95,7 @@ const handleSubmit = () => {
     title: draftTitle.value.trim(),
     description: draftDescription.value.trim(),
     coverUrl: draftCoverUrl.value.trim(),
+    ...(draftDosExecutable.value ? { dosExecutable: draftDosExecutable.value } : {}),
   })
   closeDialog()
 }
@@ -267,6 +274,21 @@ onBeforeUnmount(() => {
           <p v-if="uploadError" role="alert" class="text-xs text-rose-300">
             {{ uploadError }}
           </p>
+        </div>
+
+        <div v-if="props.game.dosExecutables && props.game.dosExecutables.length > 0">
+          <label :for="exeSelectId" class="block text-sm font-medium text-slate-200">
+            Exécutable MS-DOS de démarrage
+          </label>
+          <select
+            :id="exeSelectId"
+            v-model="draftDosExecutable"
+            class="mt-1.5 w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2.5 font-mono text-sm text-neon-cyan focus:border-neon-cyan"
+          >
+            <option v-for="exe in props.game.dosExecutables" :key="exe" :value="exe">
+              {{ exe }}
+            </option>
+          </select>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

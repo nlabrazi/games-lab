@@ -73,14 +73,47 @@ describe('VirtualGamepad', () => {
 })
 
 describe('DosVirtualControls', () => {
-  it('switches profiles, toggles right click, and emits key events', async () => {
+  it('supports relative trackpad gestures, drag hold, pad presets, custom shortcuts, and executable switching', async () => {
     const wrapper = await mountSuspended(DosVirtualControls, {
-      props: { rightClickArmed: false },
+      props: {
+        rightClickArmed: false,
+        customShortcuts: [],
+        executables: ['DOOM.EXE', 'SETUP.EXE'],
+        activeExecutable: 'DOOM.EXE',
+      },
     })
 
-    const rightClickBtn = wrapper.findAll('button').find((b) => b.text().includes('Clic droit'))
+    // Trackpad tab active by default
+    const trackpad = wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]')
+    expect(trackpad.exists()).toBe(true)
+
+    await trackpad.trigger('pointerdown', { pointerId: 10, clientX: 10, clientY: 10 })
+    await trackpad.trigger('pointermove', { pointerId: 10, clientX: 40, clientY: 25 })
+    await trackpad.trigger('pointerup', { pointerId: 10, clientX: 40, clientY: 25 })
+    expect(wrapper.emitted('mouseMove')).toBeTruthy()
+
+    // Short tap triggers left click
+    await trackpad.trigger('pointerdown', { pointerId: 11, clientX: 50, clientY: 50 })
+    await trackpad.trigger('pointerup', { pointerId: 11, clientX: 50, clientY: 50 })
+    expect(wrapper.emitted('mouseClick')?.[0]).toEqual([0])
+
+    // Drag toggle holds left mouse button
+    const dragBtn = wrapper.findAll('button').find((b) => b.text() === 'Drag')
+    await dragBtn?.trigger('click')
+    expect(wrapper.emitted('mouseButton')?.[0]).toEqual([0, true])
+
+    // Executable selector
+    await wrapper.find('select[aria-label="Exécutable MS-DOS"]').setValue('SETUP.EXE')
+    expect(wrapper.emitted('changeExecutable')?.[0]).toEqual(['SETUP.EXE'])
+
+    // Toggle right-click armed
+    const rightClickBtn = wrapper.findAll('button').find((b) => b.text().includes('Clic D'))
     await rightClickBtn?.trigger('click')
     expect(wrapper.emitted('update:rightClickArmed')?.[0]).toEqual([true])
+
+    // Switch to Pad tab & Action preset
+    const padTab = wrapper.findAll('button').find((b) => b.text() === 'Pad')
+    await padTab?.trigger('click')
 
     const actionTab = wrapper.findAll('button').find((b) => b.text() === 'Action')
     await actionTab?.trigger('click')
@@ -94,6 +127,18 @@ describe('DosVirtualControls', () => {
       [38, true],
       [38, false],
     ])
+
+    // Switch to Perso tab & add a custom shortcut
+    const customTab = wrapper.findAll('button').find((b) => b.text().startsWith('Perso'))
+    await customTab?.trigger('click')
+    await wrapper.find('input[aria-label="Libellé du raccourci"]').setValue('Sauver')
+    await wrapper.find('form').trigger('submit')
+    const updatedShortcuts = wrapper.emitted('updateShortcuts')?.[0]?.[0] as
+      | Array<{ label: string; keyCode: number }>
+      | undefined
+    expect(updatedShortcuts).toHaveLength(1)
+    expect(updatedShortcuts?.[0]?.label).toBe('Sauver')
+    expect(updatedShortcuts?.[0]?.keyCode).toBe(116) // F5
 
     wrapper.unmount()
   })

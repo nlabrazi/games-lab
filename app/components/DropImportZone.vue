@@ -79,8 +79,8 @@ defineExpose({ openPicker })
         <p class="mt-2 text-sm text-slate-300">
           {{
             props.compact
-              ? 'Dépose tes ROMs ou archives ici : elles restent stockées localement sur cet appareil.'
-              : 'Sélectionne tes ROMs consoles ou archives MS-DOS depuis ton smartphone ou ton PC. Elles sont conservées localement dans le navigateur — aucun jeu n’est envoyé sur le serveur.'
+              ? 'Dépose tes ROMs, archives .zip (consoles ou MS-DOS) ou .jsdos : tout reste sur cet appareil.'
+              : 'Sélectionne tes ROMs consoles, tes archives .zip MS-DOS brutes ou tes bundles .jsdos depuis ton smartphone ou ton PC. Tout est conservé localement dans le navigateur — aucun jeu n’est envoyé sur le serveur.'
           }}
         </p>
 
@@ -100,7 +100,9 @@ defineExpose({ openPicker })
               aria-hidden="true"
             />
             <span class="font-medium">{{ system.shortName }}</span>
-            <span class="font-mono text-[11px] text-slate-400">{{ system.extensions[0] }}</span>
+            <span class="font-mono text-[11px] text-slate-400">
+              {{ system.extensions.join(' / ') }}
+            </span>
           </span>
         </div>
       </div>

@@ -1,4 +1,9 @@
-import type { LibraryGame, StorageUsageEstimate, SystemId } from '~/types/emulator'
+import type {
+  DosCustomShortcut,
+  LibraryGame,
+  StorageUsageEstimate,
+  SystemId,
+} from '~/types/emulator'
 import {
   deleteLibraryGame,
   getStorageUsageEstimate,
@@ -145,13 +150,22 @@ export const useLibrary = () => {
 
   const updateGameDetails = async (
     gameHash: string,
-    details: { title: string; description: string; coverUrl: string },
+    details: { title: string; description: string; coverUrl: string; dosExecutable?: string },
   ) => {
     await updateLibraryGame(gameHash, {
       ...details,
       descriptionChecked: true,
     })
     await refreshLibrary()
+  }
+
+  const updateDosConfig = async (
+    gameHash: string,
+    patch: { dosExecutable?: string; dosShortcuts?: DosCustomShortcut[] },
+  ) => {
+    const updated = await updateLibraryGame(gameHash, patch)
+    await refreshLibrary()
+    return updated
   }
 
   const touchLastPlayed = async (gameHash: string, addSeconds = 0) => {
@@ -178,6 +192,7 @@ export const useLibrary = () => {
     toggleFavorite,
     renameGame,
     updateGameDetails,
+    updateDosConfig,
     touchLastPlayed,
     removeGame,
   }

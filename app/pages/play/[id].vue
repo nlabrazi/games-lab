@@ -9,6 +9,7 @@ import { useLibrary } from '~/composables/useLibrary'
 import { getSystemDefinition } from '~/data/systems'
 import type {
   CloudSaveMeta,
+  DosCustomShortcut,
   LibraryGame,
   LocalSaveRecord,
   SaveSlotId,
@@ -55,7 +56,7 @@ let autoSaveInterval: ReturnType<typeof setInterval> | null = null
 let sessionStartedAt = 0
 let orientationQuery: MediaQueryList | null = null
 
-const { touchLastPlayed } = useLibrary()
+const { touchLastPlayed, updateDosConfig } = useLibrary()
 const {
   configured: cloudConfigured,
   authenticated: cloudAuthenticated,
@@ -326,6 +327,50 @@ const handleDeleteSlot = async (slot: SaveSlotId) => {
 const handleQuickSave = () => handleSaveSlot('slot-1')
 const handleQuickLoad = () => handleLoadSlot('slot-1')
 
+let dosCursorX = 0.5
+let dosCursorY = 0.5
+let cachedDosRomBytes: Uint8Array | null = null
+
+const handleDosMouseMove = (dx: number, dy: number) => {
+  const ci = dosEmu.getCommandInterface()
+  if (!ci?.sendMouseMotion) return
+  dosCursorX = Math.max(0, Math.min(1, dosCursorX + dx))
+  dosCursorY = Math.max(0, Math.min(1, dosCursorY + dy))
+  ci.sendMouseMotion(dosCursorX, dosCursorY)
+}
+
+const handleDosMouseButton = (button: 0 | 1, pressed: boolean) => {
+  const ci = dosEmu.getCommandInterface()
+  if (!ci?.sendMouseButton) return
+  ci.sendMouseMotion?.(dosCursorX, dosCursorY)
+  ci.sendMouseButton(button, pressed)
+}
+
+const handleDosMouseClick = (button: 0 | 1) => {
+  handleDosMouseButton(button, true)
+  setTimeout(() => handleDosMouseButton(button, false), 75)
+}
+
+const handleUpdateDosShortcuts = async (shortcuts: DosCustomShortcut[]) => {
+  if (!game.value) return
+  const updated = await updateDosConfig(game.value.gameHash, { dosShortcuts: shortcuts })
+  if (updated) {
+    game.value = updated
+  }
+}
+
+const handleChangeDosExecutable = async (executable: string) => {
+  if (!game.value || !executable || executable === game.value.dosExecutable) return
+  const updated = await updateDosConfig(game.value.gameHash, { dosExecutable: executable })
+  if (updated) {
+    game.value = updated
+    showToast(`Lancement : ${executable}`)
+    if (dosContainerRef.value && cachedDosRomBytes) {
+      await dosEmu.start(dosContainerRef.value, updated, cachedDosRomBytes)
+    }
+  }
+}
+
 const handleDosContainerPointerDown = (event: PointerEvent) => {
   if (!dosRightClickArmed.value || !isDos.value) return
   const ci = dosEmu.getCommandInterface()
@@ -401,6 +446,7 @@ onMounted(async () => {
   void touchLastPlayed(found.gameHash, 0)
 
   if (getSystemDefinition(found.systemId).engine === 'jsdos') {
+    cachedDosRomBytes = romBytes
     if (dosContainerRef.value) {
       await dosEmu.start(dosContainerRef.value, found, romBytes)
     }
@@ -476,6 +522,18 @@ onBeforeUnmount(async () => {
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5">
+        <select
+          v-if="isDos && game?.dosExecutables && game.dosExecutables.length > 1"
+          :value="game.dosExecutable"
+          aria-label="Choisir l'exécutable MS-DOS"
+          class="max-w-[9.5rem] truncate rounded-lg border border-neon-cyan/40 bg-dark px-2 py-1.5 font-mono text-xs text-neon-cyan"
+          @change="handleChangeDosExecutable(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="exe in game.dosExecutables" :key="exe" :value="exe">
+            {{ exe }}
+          </option>
+        </select>
+
         <template v-if="!isDos && isReady">
           <button
             type="button"
@@ -629,11 +687,19 @@ onBeforeUnmount(async () => {
         @toggle-fast-forward="consoleEmu.toggleFastForward()"
       />
 
-      <!-- DOS touch dock -->
+      <!-- DOS touch dock (trackpad, pad, custom shortcuts) -->
       <DosVirtualControls
         v-if="isDos && showTouchOverlay"
         v-model:right-click-armed="dosRightClickArmed"
+        :custom-shortcuts="game?.dosShortcuts ?? []"
+        :executables="game?.dosExecutables ?? []"
+        :active-executable="game?.dosExecutable ?? ''"
         @send-key="dosEmu.sendKey"
+        @mouse-move="handleDosMouseMove"
+        @mouse-click="handleDosMouseClick"
+        @mouse-button="handleDosMouseButton"
+        @update-shortcuts="handleUpdateDosShortcuts"
+        @change-executable="handleChangeDosExecutable"
       />
     </div>
 
