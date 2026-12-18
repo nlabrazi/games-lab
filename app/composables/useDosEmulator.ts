@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { LibraryGame } from '~/types/emulator'
+import { prepareDosBundleBytes } from '~/utils/dos-zip'
 import { loadLocalSlot, saveLocalSlot } from '~/utils/save-store'
 
 interface DosFsChanges {
@@ -114,8 +115,9 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
         throw new Error("js-dos n'a pas exposé l'API Dos.")
       }
 
-      const romCopy = new Uint8Array(romBytes.byteLength)
-      romCopy.set(romBytes)
+      const preparedBytes = prepareDosBundleBytes(romBytes, game.fileName, game.dosExecutable)
+      const romCopy = new Uint8Array(preparedBytes.byteLength)
+      romCopy.set(preparedBytes)
       objectUrl = URL.createObjectURL(new Blob([romCopy], { type: 'application/octet-stream' }))
       statusMessage.value = `Démarrage de ${game.title}...`
 

@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   deleteLibraryGame,
@@ -87,6 +88,30 @@ describe('rom-storage & save-store', () => {
 
     const empty = new File([], 'empty.gba')
     await expect(importRomFile(empty)).rejects.toThrow(/vide/)
+  })
+
+  it('imports raw MS-DOS ZIP with ranked executables and auto-extracts zipped console ROMs', async () => {
+    const dosZipBytes = zipSync({
+      'DOOM/SETUP.EXE': strToU8('MZ-SETUP'),
+      'DOOM/DOOM.EXE': strToU8('MZ-DOOM'),
+    })
+    const dosFile = new File([dosZipBytes], 'doom.zip', { type: 'application/zip' })
+    const dosGame = await importRomFile(dosFile)
+
+    expect(dosGame.systemId).toBe('dos')
+    expect(dosGame.dosExecutable).toBe('DOOM/DOOM.EXE')
+    expect(dosGame.dosExecutables).toEqual(['DOOM/DOOM.EXE', 'DOOM/SETUP.EXE'])
+
+    const gbaRomBytes = new Uint8Array([1, 2, 3, 4, 5, 6])
+    const gbaZipBytes = zipSync({
+      'Metroid_Fusion_(USA).gba': gbaRomBytes,
+    })
+    const gbaZipFile = new File([gbaZipBytes], 'metroid.zip', { type: 'application/zip' })
+    const gbaGame = await importRomFile(gbaZipFile)
+
+    expect(gbaGame.systemId).toBe('gba')
+    expect(gbaGame.title).toBe('Metroid Fusion')
+    expect(await readRomBinary(gbaGame.gameHash)).toEqual(gbaRomBytes)
   })
 
   it('persists local saves, reconciles statuses, and handles cloud push/pull/conflict', async () => {

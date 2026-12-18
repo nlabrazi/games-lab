@@ -33,6 +33,14 @@ export interface SystemDefinition {
   libretroThumbnailDir?: string
 }
 
+export interface DosCustomShortcut {
+  id: string
+  label: string
+  keyCode: number
+  key: string
+  code: string
+}
+
 export interface LibraryGame {
   id: string
   gameHash: string
@@ -49,6 +57,9 @@ export interface LibraryGame {
   favorite: boolean
   storageBackend: 'opfs' | 'idb'
   playTimeSeconds: number
+  dosExecutable?: string
+  dosExecutables?: string[]
+  dosShortcuts?: DosCustomShortcut[]
 }
 
 export interface LocalSaveRecord {

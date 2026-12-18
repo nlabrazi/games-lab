@@ -1,5 +1,6 @@
 import { detectSystemFromFileName, formatGameTitle } from '~/data/systems'
 import type { LibraryGame, StorageUsageEstimate, SystemId } from '~/types/emulator'
+import { extractZipEntry, inspectZipArchive } from './dos-zip'
 import { computeRomFingerprint } from './game-hash'
 
 export const GAMES_LAB_DB_NAME = 'games-lab-v2'
@@ -149,22 +150,62 @@ export const importRomFile = async (
   file: File,
   forcedSystemId?: SystemId,
 ): Promise<LibraryGame> => {
-  const systemId = forcedSystemId ?? detectSystemFromFileName(file.name)
-  if (!systemId) {
-    throw new Error(
-      `Format non reconnu pour « ${file.name} ». Choisissez un système ou une extension supportée.`,
-    )
-  }
-
   if (file.size === 0) {
     throw new Error(`Le fichier « ${file.name} » est vide.`)
   }
 
+  const isZipFile = file.name.trim().toLowerCase().endsWith('.zip')
+  const isJsDosFile = file.name.trim().toLowerCase().endsWith('.jsdos')
+
+  let targetFileName = file.name
+  let bytes = new Uint8Array(await file.arrayBuffer())
+  let systemId: SystemId | null = forcedSystemId ?? detectSystemFromFileName(file.name)
+  let dosExecutable: string | undefined
+  let dosExecutables: string[] | undefined
+
+  if (isZipFile || isJsDosFile) {
+    try {
+      const inspection = inspectZipArchive(bytes, file.name)
+      if (
+        isZipFile &&
+        inspection.kind === 'console-rom' &&
+        (!forcedSystemId || forcedSystemId !== 'dos')
+      ) {
+        bytes = extractZipEntry(bytes, inspection.entryPath)
+        targetFileName = inspection.entryName
+        systemId = forcedSystemId ?? inspection.systemId
+      } else if (inspection.kind === 'dos-zip') {
+        systemId = forcedSystemId ?? 'dos'
+        dosExecutable = inspection.suggestedExecutable
+        dosExecutables = inspection.executables
+      } else if (inspection.kind === 'jsdos-bundle') {
+        systemId = forcedSystemId ?? 'dos'
+        dosExecutables = inspection.executables.length > 0 ? inspection.executables : undefined
+      } else if (isZipFile && forcedSystemId === 'dos') {
+        throw new Error(
+          `Aucun exécutable MS-DOS (.exe, .bat, .com) trouvé dans l'archive « ${file.name} ».`,
+        )
+      }
+    } catch (error) {
+      if (isZipFile) {
+        throw error instanceof Error
+          ? error
+          : new Error(`Impossible de lire l'archive ZIP « ${file.name} ».`)
+      }
+    }
+  }
+
+  if (!systemId) {
+    throw new Error(
+      `Format non reconnu pour « ${file.name} ». Choisissez un système ou une archive ROM/MS-DOS valide.`,
+    )
+  }
+
   void requestPersistentStorage()
 
-  const gameHash = await computeRomFingerprint(file)
+  const blobForHash = new Blob([bytes])
+  const gameHash = await computeRomFingerprint(blobForHash)
   const existing = await getLibraryGame(gameHash)
-  const bytes = new Uint8Array(await file.arrayBuffer())
 
   const storedInOpfs = await writeRomBinaryToOpfs(gameHash, bytes)
   if (!storedInOpfs) {
@@ -175,25 +216,29 @@ export const importRomFile = async (
   const record: LibraryGame = existing
     ? {
         ...existing,
-        fileName: file.name,
+        fileName: targetFileName,
         systemId,
-        sizeBytes: file.size,
+        sizeBytes: bytes.byteLength,
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
+        dosExecutable: existing.dosExecutable ?? dosExecutable,
+        dosExecutables: dosExecutables ?? existing.dosExecutables,
       }
     : {
         id: gameHash,
         gameHash,
-        title: formatGameTitle(file.name),
+        title: formatGameTitle(targetFileName),
         description: '',
         descriptionChecked: false,
-        fileName: file.name,
+        fileName: targetFileName,
         systemId,
-        sizeBytes: file.size,
+        sizeBytes: bytes.byteLength,
         addedAt: now,
         lastPlayedAt: null,
         favorite: false,
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
         playTimeSeconds: 0,
+        dosExecutable,
+        dosExecutables,
       }
 
   await withStore(LIBRARY_STORE, 'readwrite', (store) => store.put(record))
@@ -236,6 +281,9 @@ export const updateLibraryGame = async (
       | 'lastPlayedAt'
       | 'playTimeSeconds'
       | 'systemId'
+      | 'dosExecutable'
+      | 'dosExecutables'
+      | 'dosShortcuts'
     >
   >,
 ): Promise<LibraryGame | null> => {

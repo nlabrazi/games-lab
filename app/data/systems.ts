@@ -127,7 +127,7 @@ export const SYSTEMS: readonly SystemDefinition[] = [
     shortName: 'DOS',
     manufacturer: 'PC',
     engine: 'jsdos',
-    extensions: ['.jsdos'],
+    extensions: ['.jsdos', '.zip'],
     accentColor: '#00fff5',
     aspectRatio: '4 / 3',
     gamepadLayout: 'dos',
@@ -152,8 +152,9 @@ export const getSystemDefinition = (id: SystemId): SystemDefinition => SYSTEM_MA
 
 export const detectSystemFromFileName = (fileName: string): SystemId | null => {
   const lower = fileName.trim().toLowerCase()
+  if (lower.endsWith('.zip')) return null
   for (const system of SYSTEMS) {
-    if (system.extensions.some((ext) => lower.endsWith(ext))) {
+    if (system.extensions.some((ext) => ext !== '.zip' && lower.endsWith(ext))) {
       return system.id
     }
   }
