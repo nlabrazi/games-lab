@@ -1,0 +1,231 @@
+import { ref } from 'vue'
+import type { LibraryGame } from '~/types/emulator'
+import { loadLocalSlot, saveLocalSlot } from '~/utils/save-store'
+
+interface DosFsChanges {
+  urlToKey?: (bundleUrl: string) => string
+  pull?: (key: string) => Promise<Uint8Array | null>
+  push?: (key: string, bundle: Uint8Array) => Promise<void>
+  delete?: (key: string) => Promise<void>
+}
+
+interface DosOptions {
+  url: string
+  pathPrefix?: string
+  theme?: 'dark' | 'retro'
+  autoStart?: boolean
+  kiosk?: boolean
+  imageRendering?: 'pixelated' | 'smooth'
+  renderAspect?: 'Fit' | '4/3'
+  noCloud?: boolean
+  noNetworking?: boolean
+  fsChanges?: DosFsChanges
+  onEvent?: (event: string, arg?: unknown) => void
+}
+
+export interface DosCommandInterface {
+  persist?: (onlyChanges?: boolean) => Promise<Uint8Array>
+  sendKeyEvent?: (keyCode: number, pressed: boolean) => void
+  sendMouseMotion?: (x: number, y: number) => void
+  sendMouseButton?: (button: number, pressed: boolean) => void
+}
+
+interface DosInstance {
+  save?: () => Promise<boolean>
+  layers?: { save?: () => Promise<void> }
+  stop?: () => Promise<void>
+}
+
+declare global {
+  interface Window {
+    Dos?: (element: HTMLElement, options: Partial<DosOptions>) => DosInstance
+  }
+}
+
+let assetsPromise: Promise<void> | null = null
+
+const loadStyleOnce = (href: string) => {
+  const normalized = new URL(href, window.location.href).href
+  const exists = Array.from(document.styleSheets).some((sheet) => sheet.href === normalized)
+  if (exists) return
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = href
+  document.head.appendChild(link)
+}
+
+const loadScriptOnce = (src: string) =>
+  new Promise<void>((resolve, reject) => {
+    const normalized = new URL(src, window.location.href).href
+    if (Array.from(document.scripts).some((script) => script.src === normalized)) {
+      resolve()
+      return
+    }
+    const script = document.createElement('script')
+    script.src = src
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error(`Impossible de charger ${src}`))
+    document.head.appendChild(script)
+  })
+
+export interface UseDosEmulatorCallbacks {
+  onSavePersisted?: (data: Uint8Array) => void | Promise<void>
+}
+
+export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
+  const config = useRuntimeConfig()
+  const isLoading = ref(false)
+  const isReady = ref(false)
+  const statusMessage = ref('')
+  const errorMessage = ref('')
+
+  let dosInstance: DosInstance | null = null
+  let commandInterface: DosCommandInterface | null = null
+  let objectUrl: string | null = null
+  let activeGameHash = ''
+
+  const ensureAssets = async () => {
+    if (!assetsPromise) {
+      const styleUrl = String(config.public.jsDosStyleUrl)
+      const scriptUrl = String(config.public.jsDosScriptUrl)
+      assetsPromise = Promise.resolve()
+        .then(() => loadStyleOnce(styleUrl))
+        .then(() => loadScriptOnce(scriptUrl))
+    }
+    await assetsPromise
+  }
+
+  const start = async (
+    container: HTMLElement,
+    game: LibraryGame,
+    romBytes: Uint8Array,
+  ): Promise<boolean> => {
+    await stop(false)
+    isLoading.value = true
+    isReady.value = false
+    errorMessage.value = ''
+    statusMessage.value = 'Chargement du lecteur MS-DOS...'
+    activeGameHash = game.gameHash
+
+    try {
+      await ensureAssets()
+      if (!window.Dos) {
+        throw new Error("js-dos n'a pas exposé l'API Dos.")
+      }
+
+      const romCopy = new Uint8Array(romBytes.byteLength)
+      romCopy.set(romBytes)
+      objectUrl = URL.createObjectURL(new Blob([romCopy], { type: 'application/octet-stream' }))
+      statusMessage.value = `Démarrage de ${game.title}...`
+
+      const pathPrefix = String(config.public.jsDosPathPrefix || '') || undefined
+      dosInstance = window.Dos(container, {
+        url: objectUrl,
+        pathPrefix,
+        theme: 'dark',
+        autoStart: true,
+        kiosk: true,
+        imageRendering: 'pixelated',
+        renderAspect: 'Fit',
+        noCloud: true,
+        noNetworking: true,
+        fsChanges: {
+          urlToKey: () => game.gameHash,
+          pull: async () => {
+            const local = await loadLocalSlot(game.gameHash, 'dos')
+            return local?.data ?? null
+          },
+          push: async (_key: string, bundle: Uint8Array) => {
+            if (!bundle || bundle.byteLength === 0) return
+            await saveLocalSlot({
+              gameHash: game.gameHash,
+              slot: 'dos',
+              data: bundle,
+            })
+            await callbacks.onSavePersisted?.(bundle)
+          },
+        },
+        onEvent: (event, arg) => {
+          if (event === 'ci-ready' && arg && typeof arg === 'object') {
+            commandInterface = arg as DosCommandInterface
+          }
+          if (event === 'bnd-play' || event === 'emu-ready' || event === 'ci-ready') {
+            isReady.value = true
+            isLoading.value = false
+            statusMessage.value = ''
+          }
+        },
+      })
+
+      return true
+    } catch (error) {
+      errorMessage.value =
+        error instanceof Error ? error.message : 'Erreur au chargement du lecteur MS-DOS.'
+      statusMessage.value = ''
+      isLoading.value = false
+      return false
+    }
+  }
+
+  const saveNow = async (): Promise<Uint8Array | null> => {
+    if (!dosInstance || !isReady.value || !activeGameHash) return null
+    if (dosInstance.save) {
+      await dosInstance.save()
+      const saved = await loadLocalSlot(activeGameHash, 'dos')
+      return saved?.data ?? null
+    }
+    if (dosInstance.layers?.save) {
+      await dosInstance.layers.save()
+      const saved = await loadLocalSlot(activeGameHash, 'dos')
+      return saved?.data ?? null
+    }
+    if (commandInterface?.persist) {
+      const changes = await commandInterface.persist(true)
+      if (changes && changes.byteLength > 0) {
+        await saveLocalSlot({ gameHash: activeGameHash, slot: 'dos', data: changes })
+        await callbacks.onSavePersisted?.(changes)
+        return changes
+      }
+    }
+    return null
+  }
+
+  const sendKey = (keyCode: number, pressed: boolean) => {
+    commandInterface?.sendKeyEvent?.(keyCode, pressed)
+  }
+
+  const stop = async (persistFirst = true) => {
+    if (persistFirst && dosInstance && isReady.value) {
+      await saveNow().catch(() => undefined)
+    }
+
+    try {
+      await dosInstance?.stop?.()
+    } catch {
+      // Ignore teardown errors
+    }
+
+    dosInstance = null
+    commandInterface = null
+    isReady.value = false
+    isLoading.value = false
+
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl)
+      objectUrl = null
+    }
+  }
+
+  return {
+    isLoading,
+    isReady,
+    statusMessage,
+    errorMessage,
+    getCommandInterface: () => commandInterface,
+    start,
+    stop,
+    saveNow,
+    sendKey,
+  }
+}
