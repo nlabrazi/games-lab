@@ -59,6 +59,8 @@ export interface LibraryGame {
   playTimeSeconds: number
   dosExecutable?: string
   dosExecutables?: string[]
+  dosAutoexec?: string
+  dosMountCdrom?: boolean
   dosShortcuts?: DosCustomShortcut[]
 }
 

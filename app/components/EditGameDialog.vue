@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { fetchGameInfoFromApi } from '~/composables/useLibrary'
 import type { LibraryGame } from '~/types/emulator'
 import { resizeImageFileToDataUrl } from '~/utils/cover-art'
+import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -13,7 +14,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: [
     gameHash: string,
-    details: { title: string; description: string; coverUrl: string; dosExecutable?: string },
+    details: {
+      title: string
+      description: string
+      coverUrl: string
+      dosExecutable?: string
+      dosAutoexec?: string
+      dosMountCdrom?: boolean
+    },
   ]
 }>()
 
@@ -24,11 +32,15 @@ const titleInputId = useId()
 const descInputId = useId()
 const coverInputId = useId()
 const exeSelectId = useId()
+const autoexecInputId = useId()
+const cdromCheckboxId = useId()
 
 const draftTitle = ref('')
 const draftDescription = ref('')
 const draftCoverUrl = ref('')
 const draftDosExecutable = ref('')
+const draftDosAutoexec = ref('')
+const draftDosMountCdrom = ref(false)
 const uploadError = ref('')
 const isLookingUpInfo = ref(false)
 const lookupFeedback = ref('')
@@ -39,6 +51,8 @@ const hydrateForm = (game: LibraryGame | null) => {
   draftDescription.value = game.description ?? ''
   draftCoverUrl.value = game.coverUrl ?? ''
   draftDosExecutable.value = game.dosExecutable ?? ''
+  draftDosAutoexec.value = game.dosAutoexec ?? ''
+  draftDosMountCdrom.value = Boolean(game.dosMountCdrom)
   uploadError.value = ''
   lookupFeedback.value = ''
 }
@@ -91,11 +105,18 @@ const handleCoverUpload = async (event: Event) => {
 
 const handleSubmit = () => {
   if (!props.game || !draftTitle.value.trim()) return
+  const isDosGame = props.game.systemId === 'dos'
   emit('save', props.game.gameHash, {
     title: draftTitle.value.trim(),
     description: draftDescription.value.trim(),
     coverUrl: draftCoverUrl.value.trim(),
-    ...(draftDosExecutable.value ? { dosExecutable: draftDosExecutable.value } : {}),
+    ...(isDosGame
+      ? {
+          dosExecutable: draftDosExecutable.value || undefined,
+          dosAutoexec: draftDosAutoexec.value.trim(),
+          dosMountCdrom: draftDosMountCdrom.value,
+        }
+      : {}),
   })
   closeDialog()
 }
@@ -276,19 +297,53 @@ onBeforeUnmount(() => {
           </p>
         </div>
 
-        <div v-if="props.game.dosExecutables && props.game.dosExecutables.length > 0">
-          <label :for="exeSelectId" class="block text-sm font-medium text-slate-200">
-            Exécutable MS-DOS de démarrage
-          </label>
-          <select
-            :id="exeSelectId"
-            v-model="draftDosExecutable"
-            class="mt-1.5 w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2.5 font-mono text-sm text-neon-cyan focus:border-neon-cyan"
+        <div
+          v-if="props.game.systemId === 'dos'"
+          class="space-y-3 rounded-xl border border-neon-cyan/25 bg-dark/70 p-3.5"
+        >
+          <p class="font-pixel text-[10px] text-neon-cyan">Options MS-DOS</p>
+
+          <div>
+            <label :for="exeSelectId" class="block text-xs font-medium text-slate-200">
+              Exécutable MS-DOS de démarrage
+            </label>
+            <select
+              :id="exeSelectId"
+              v-model="draftDosExecutable"
+              class="mt-1 w-full rounded-xl border border-slate-600/70 bg-dark px-3 py-2 font-mono text-xs text-neon-cyan focus:border-neon-cyan"
+            >
+              <option :value="DOS_PROMPT_SENTINEL">Invite MS-DOS (C:\&gt;)</option>
+              <option v-for="exe in props.game.dosExecutables ?? []" :key="exe" :value="exe">
+                {{ exe }}
+              </option>
+            </select>
+          </div>
+
+          <label
+            :for="cdromCheckboxId"
+            class="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200"
           >
-            <option v-for="exe in props.game.dosExecutables" :key="exe" :value="exe">
-              {{ exe }}
-            </option>
-          </select>
+            <input
+              :id="cdromCheckboxId"
+              v-model="draftDosMountCdrom"
+              type="checkbox"
+              class="h-4 w-4 accent-neon-cyan"
+            />
+            <span>Monter aussi l'archive en lecteur CD-ROM (D:)</span>
+          </label>
+
+          <div>
+            <label :for="autoexecInputId" class="block text-xs font-medium text-slate-200">
+              Commandes [autoexec] perso (prioritaire — utile après INSTALL.EXE)
+            </label>
+            <textarea
+              :id="autoexecInputId"
+              v-model="draftDosAutoexec"
+              rows="2"
+              placeholder="Ex.&#10;cd LORE&#10;LANDS.EXE"
+              class="mt-1 w-full rounded-xl border border-slate-600/70 bg-dark px-3 py-2 font-mono text-xs text-white placeholder:text-slate-500 focus:border-neon-cyan"
+            />
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

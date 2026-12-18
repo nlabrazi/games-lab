@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
   buildDosboxConf,
+  DOS_PROMPT_SENTINEL,
   extractZipEntry,
   inspectZipArchive,
   packageDosZipAsJsDos,
@@ -78,5 +79,40 @@ describe('dos-zip inspection and bundling', () => {
     })
     const prepared = prepareDosBundleBytes(dummyJsDos, 'game.jsdos')
     expect(prepared).toBe(dummyJsDos)
+  })
+
+  it('detects installer CD archives, mounts D: CD-ROM, supports DOS prompt and custom autoexec', () => {
+    const installerZip = zipSync({
+      'INSTALL.EXE': strToU8('MZ-INSTALL'),
+      'DISK1.PF': strToU8('DATA1'),
+    })
+
+    const inspected = inspectZipArchive(installerZip, 'lands-cd.zip')
+    expect(inspected.kind).toBe('dos-zip')
+    if (inspected.kind !== 'dos-zip') return
+    expect(inspected.looksLikeInstaller).toBe(true)
+
+    const promptConf = buildDosboxConf({
+      executablePath: DOS_PROMPT_SENTINEL,
+      mountCdrom: true,
+    })
+    expect(promptConf).toContain('mount c .')
+    expect(promptConf).toContain('mount d . -t cdrom')
+    expect(promptConf).not.toContain(DOS_PROMPT_SENTINEL)
+
+    const customConf = buildDosboxConf({
+      executablePath: 'INSTALL.EXE',
+      customAutoexec: 'cd LORE\nLANDS.EXE',
+      mountCdrom: true,
+    })
+    expect(customConf).toContain('mount d . -t cdrom')
+    expect(customConf).toContain('cd LORE\nLANDS.EXE')
+    expect(customConf).not.toContain('INSTALL.EXE')
+
+    const isoConf = buildDosboxConf({
+      executablePath: 'GAME.EXE',
+      cdImagePath: 'GAME.ISO',
+    })
+    expect(isoConf).toContain('imgmount d "GAME.ISO" -t iso')
   })
 })

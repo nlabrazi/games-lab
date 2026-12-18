@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, ref } from 'vue'
 import type { DosCustomShortcut } from '~/types/emulator'
+import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 
 interface DosKeySpec {
   id: string
@@ -349,12 +350,13 @@ onBeforeUnmount(() => {
 
       <div class="flex flex-wrap items-center gap-1.5">
         <select
-          v-if="props.executables.length > 1"
-          :value="props.activeExecutable"
+          v-if="props.executables.length > 0"
+          :value="props.activeExecutable || DOS_PROMPT_SENTINEL"
           aria-label="Exécutable MS-DOS"
           class="max-w-[9.5rem] truncate rounded-lg border border-slate-600/80 bg-dark px-2 py-1 font-mono text-[11px] text-neon-cyan"
           @change="handleExecutableSelect"
         >
+          <option :value="DOS_PROMPT_SENTINEL">Invite C:\&gt;</option>
           <option v-for="exe in props.executables" :key="exe" :value="exe">
             {{ exe }}
           </option>

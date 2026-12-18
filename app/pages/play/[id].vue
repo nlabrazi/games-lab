@@ -15,6 +15,7 @@ import type {
   SaveSlotId,
   SlotSyncSummary,
 } from '~/types/emulator'
+import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 import { getLibraryGame, readRomBinary } from '~/utils/rom-storage'
 import {
   CloudSaveConflictError,
@@ -361,10 +362,15 @@ const handleUpdateDosShortcuts = async (shortcuts: DosCustomShortcut[]) => {
 
 const handleChangeDosExecutable = async (executable: string) => {
   if (!game.value || !executable || executable === game.value.dosExecutable) return
-  const updated = await updateDosConfig(game.value.gameHash, { dosExecutable: executable })
+  const updated = await updateDosConfig(game.value.gameHash, {
+    dosExecutable: executable,
+    dosAutoexec: '',
+  })
   if (updated) {
     game.value = updated
-    showToast(`Lancement : ${executable}`)
+    showToast(
+      executable === DOS_PROMPT_SENTINEL ? 'Invite MS-DOS (C:\\>)' : `Lancement : ${executable}`,
+    )
     if (dosContainerRef.value && cachedDosRomBytes) {
       await dosEmu.start(dosContainerRef.value, updated, cachedDosRomBytes)
     }
@@ -523,13 +529,14 @@ onBeforeUnmount(async () => {
 
       <div class="flex flex-wrap items-center gap-1.5">
         <select
-          v-if="isDos && game?.dosExecutables && game.dosExecutables.length > 1"
-          :value="game.dosExecutable"
+          v-if="isDos && game"
+          :value="game.dosExecutable || DOS_PROMPT_SENTINEL"
           aria-label="Choisir l'exécutable MS-DOS"
-          class="max-w-[9.5rem] truncate rounded-lg border border-neon-cyan/40 bg-dark px-2 py-1.5 font-mono text-xs text-neon-cyan"
+          class="max-w-[10.5rem] truncate rounded-lg border border-neon-cyan/40 bg-dark px-2 py-1.5 font-mono text-xs text-neon-cyan"
           @change="handleChangeDosExecutable(($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="exe in game.dosExecutables" :key="exe" :value="exe">
+          <option :value="DOS_PROMPT_SENTINEL">Invite C:\&gt;</option>
+          <option v-for="exe in game.dosExecutables ?? []" :key="exe" :value="exe">
             {{ exe }}
           </option>
         </select>

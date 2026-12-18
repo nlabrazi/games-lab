@@ -162,6 +162,7 @@ export const importRomFile = async (
   let systemId: SystemId | null = forcedSystemId ?? detectSystemFromFileName(file.name)
   let dosExecutable: string | undefined
   let dosExecutables: string[] | undefined
+  let dosMountCdrom: boolean | undefined
 
   if (isZipFile || isJsDosFile) {
     try {
@@ -178,6 +179,7 @@ export const importRomFile = async (
         systemId = forcedSystemId ?? 'dos'
         dosExecutable = inspection.suggestedExecutable
         dosExecutables = inspection.executables
+        dosMountCdrom = inspection.looksLikeInstaller
       } else if (inspection.kind === 'jsdos-bundle') {
         systemId = forcedSystemId ?? 'dos'
         dosExecutables = inspection.executables.length > 0 ? inspection.executables : undefined
@@ -222,6 +224,7 @@ export const importRomFile = async (
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
         dosExecutable: existing.dosExecutable ?? dosExecutable,
         dosExecutables: dosExecutables ?? existing.dosExecutables,
+        dosMountCdrom: existing.dosMountCdrom ?? dosMountCdrom,
       }
     : {
         id: gameHash,
@@ -239,6 +242,7 @@ export const importRomFile = async (
         playTimeSeconds: 0,
         dosExecutable,
         dosExecutables,
+        dosMountCdrom,
       }
 
   await withStore(LIBRARY_STORE, 'readwrite', (store) => store.put(record))
@@ -283,6 +287,8 @@ export const updateLibraryGame = async (
       | 'systemId'
       | 'dosExecutable'
       | 'dosExecutables'
+      | 'dosAutoexec'
+      | 'dosMountCdrom'
       | 'dosShortcuts'
     >
   >,

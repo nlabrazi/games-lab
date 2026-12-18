@@ -115,7 +115,11 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
         throw new Error("js-dos n'a pas exposé l'API Dos.")
       }
 
-      const preparedBytes = prepareDosBundleBytes(romBytes, game.fileName, game.dosExecutable)
+      const preparedBytes = prepareDosBundleBytes(romBytes, game.fileName, {
+        selectedExecutable: game.dosExecutable,
+        customAutoexec: game.dosAutoexec,
+        mountCdrom: game.dosMountCdrom,
+      })
       const romCopy = new Uint8Array(preparedBytes.byteLength)
       romCopy.set(preparedBytes)
       objectUrl = URL.createObjectURL(new Blob([romCopy], { type: 'application/octet-stream' }))

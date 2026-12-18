@@ -150,7 +150,14 @@ export const useLibrary = () => {
 
   const updateGameDetails = async (
     gameHash: string,
-    details: { title: string; description: string; coverUrl: string; dosExecutable?: string },
+    details: {
+      title: string
+      description: string
+      coverUrl: string
+      dosExecutable?: string
+      dosAutoexec?: string
+      dosMountCdrom?: boolean
+    },
   ) => {
     await updateLibraryGame(gameHash, {
       ...details,
@@ -161,7 +168,12 @@ export const useLibrary = () => {
 
   const updateDosConfig = async (
     gameHash: string,
-    patch: { dosExecutable?: string; dosShortcuts?: DosCustomShortcut[] },
+    patch: {
+      dosExecutable?: string
+      dosAutoexec?: string
+      dosMountCdrom?: boolean
+      dosShortcuts?: DosCustomShortcut[]
+    },
   ) => {
     const updated = await updateLibraryGame(gameHash, patch)
     await refreshLibrary()

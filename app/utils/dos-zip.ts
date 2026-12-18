@@ -2,7 +2,10 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { detectSystemFromFileName } from '~/data/systems'
 import type { SystemId } from '~/types/emulator'
 
+export const DOS_PROMPT_SENTINEL = '__DOS_PROMPT__'
+
 const DOS_EXECUTABLE_PATTERN = /\.(exe|bat|com)$/i
+const CD_IMAGE_PATTERN = /\.(iso|cue)$/i
 
 const UTILITY_EXECUTABLE_HINTS = [
   'setup',
@@ -37,11 +40,15 @@ export type ZipInspectionResult =
       kind: 'jsdos-bundle'
       executables: string[]
       suggestedExecutable?: string
+      cdImagePath?: string
+      looksLikeInstaller: boolean
     }
   | {
       kind: 'dos-zip'
       executables: string[]
       suggestedExecutable: string
+      cdImagePath?: string
+      looksLikeInstaller: boolean
     }
   | {
       kind: 'console-rom'
@@ -52,6 +59,19 @@ export type ZipInspectionResult =
   | {
       kind: 'unknown'
     }
+
+export interface DosboxConfOptions {
+  executablePath?: string
+  customAutoexec?: string
+  mountCdrom?: boolean
+  cdImagePath?: string
+}
+
+export interface PrepareDosBundleOptions {
+  selectedExecutable?: string
+  customAutoexec?: string
+  mountCdrom?: boolean
+}
 
 const isSafeZipEntry = (path: string): boolean => {
   if (!path || path.endsWith('/')) return false
@@ -89,17 +109,14 @@ const scoreDosExecutable = (entryPath: string, archiveFileName: string): number 
 
   let score = 0
 
-  // Prefer shallower paths (root or single top folder)
   if (parts.length === 1) score += 20
   else if (parts.length === 2) score += 12
   else score -= (parts.length - 2) * 8
 
-  // Strong boost if executable name matches archive name
   if (exeNorm && archiveNorm && (archiveNorm.includes(exeNorm) || exeNorm.includes(archiveNorm))) {
     score += 45
   }
 
-  // Prefer explicit launcher .bat files
   if (extLower === '.bat' && LAUNCHER_BAT_HINTS.includes(baseLower)) {
     score += 30
   } else if (extLower === '.exe') {
@@ -110,7 +127,6 @@ const scoreDosExecutable = (entryPath: string, archiveFileName: string): number 
     score += 4
   }
 
-  // Penalize installers, sound configs, DOS extenders
   if (UTILITY_EXECUTABLE_HINTS.some((hint) => baseLower === hint || baseLower.startsWith(hint))) {
     score -= 65
   }
@@ -140,6 +156,15 @@ export const findCommonRootFolder = (entries: string[]): string | null => {
   return nonMeta.every((entry) => entry.startsWith(candidatePrefix)) ? candidatePrefix : null
 }
 
+const findCdImageEntry = (entries: string[]): string | undefined =>
+  entries.find((entry) => !entry.startsWith('.jsdos/') && CD_IMAGE_PATTERN.test(entry))
+
+const isInstallerExecutable = (entryPath: string): boolean => {
+  const fileName = entryPath.split('/').pop() ?? entryPath
+  const baseLower = fileName.replace(/\.[^.]+$/, '').toLowerCase()
+  return baseLower === 'install' || baseLower === 'setup'
+}
+
 export const inspectZipArchive = (
   zipBytes: Uint8Array,
   archiveFileName: string,
@@ -147,17 +172,22 @@ export const inspectZipArchive = (
   const entries = listZipEntries(zipBytes)
   const hasJsDosConf = entries.some((entry) => entry.toLowerCase() === '.jsdos/dosbox.conf')
   const executables = rankDosExecutables(entries, archiveFileName)
+  const cdImagePath = findCdImageEntry(entries)
+  const looksLikeInstaller =
+    Boolean(cdImagePath) ||
+    (executables.length > 0 && executables.every((exe) => isInstallerExecutable(exe)))
 
   if (hasJsDosConf) {
     return {
       kind: 'jsdos-bundle',
       executables,
       suggestedExecutable: executables[0],
+      cdImagePath,
+      looksLikeInstaller,
     }
   }
 
-  // Check for console ROM inside zip when no DOS executables exist
-  if (executables.length === 0) {
+  if (executables.length === 0 && !cdImagePath) {
     for (const entryPath of entries) {
       const entryName = entryPath.split('/').pop() ?? entryPath
       const detectedSystem = detectSystemFromFileName(entryName)
@@ -173,13 +203,14 @@ export const inspectZipArchive = (
     return { kind: 'unknown' }
   }
 
-  const suggested = executables[0]
-  if (!suggested) return { kind: 'unknown' }
+  const suggested = executables[0] ?? DOS_PROMPT_SENTINEL
 
   return {
     kind: 'dos-zip',
     executables,
     suggestedExecutable: suggested,
+    cdImagePath,
+    looksLikeInstaller,
   }
 }
 
@@ -194,17 +225,36 @@ export const extractZipEntry = (zipBytes: Uint8Array, entryPath: string): Uint8A
   return data
 }
 
-export const buildDosboxConf = (executablePath: string): string => {
-  const cleanPath = executablePath.replace(/\\/g, '/').replace(/^\/+/, '')
-  const segments = cleanPath.split('/').filter(Boolean)
-  const exeName = segments.pop() ?? cleanPath
-  const dirSegments = segments
+export const buildDosboxConf = (input: string | DosboxConfOptions): string => {
+  const options: DosboxConfOptions = typeof input === 'string' ? { executablePath: input } : input
 
-  const autoexecLines = ['mount c .', 'c:']
-  for (const seg of dirSegments) {
-    autoexecLines.push(`cd ${seg}`)
+  const autoexecLines = ['mount c .']
+
+  if (options.cdImagePath) {
+    const cleanCd = options.cdImagePath.replace(/\\/g, '/').replace(/^\/+/, '')
+    autoexecLines.push(`imgmount d "${cleanCd}" -t iso`)
+  } else if (options.mountCdrom) {
+    autoexecLines.push('mount d . -t cdrom')
   }
-  autoexecLines.push(exeName)
+
+  autoexecLines.push('c:')
+
+  const customLines = (options.customAutoexec ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  if (customLines.length > 0) {
+    autoexecLines.push(...customLines)
+  } else if (options.executablePath && options.executablePath !== DOS_PROMPT_SENTINEL) {
+    const cleanPath = options.executablePath.replace(/\\/g, '/').replace(/^\/+/, '')
+    const segments = cleanPath.split('/').filter(Boolean)
+    const exeName = segments.pop() ?? cleanPath
+    for (const seg of segments) {
+      autoexecLines.push(`cd ${seg}`)
+    }
+    autoexecLines.push(exeName)
+  }
 
   return [
     '[sdl]',
@@ -219,6 +269,10 @@ export const buildDosboxConf = (executablePath: string): string => {
     '',
     '[sblaster]',
     'sbtype=sb16',
+    'sbbase=220',
+    'irq=7',
+    'dma=1',
+    'hdma=5',
     '',
     '[autoexec]',
     ...autoexecLines,
@@ -226,61 +280,91 @@ export const buildDosboxConf = (executablePath: string): string => {
   ].join('\n')
 }
 
-export const packageDosZipAsJsDos = (zipBytes: Uint8Array, executablePath: string): Uint8Array => {
+export const packageDosZipAsJsDos = (
+  zipBytes: Uint8Array,
+  input: string | DosboxConfOptions,
+): Uint8Array => {
+  const options: DosboxConfOptions = typeof input === 'string' ? { executablePath: input } : input
+
   const rawFiles = unzipSync(zipBytes, {
     filter: (file) => isSafeZipEntry(file.name),
   })
   const entryNames = Object.keys(rawFiles)
   const commonRoot = findCommonRootFolder(entryNames)
 
+  const stripRoot = (path?: string): string | undefined => {
+    if (!path) return undefined
+    if (path === DOS_PROMPT_SENTINEL) return DOS_PROMPT_SENTINEL
+    return commonRoot && path.startsWith(commonRoot) ? path.slice(commonRoot.length) : path
+  }
+
   const outputEntries: Record<string, Uint8Array> = {}
   for (const [name, content] of Object.entries(rawFiles)) {
     if (name.toLowerCase() === '.jsdos/dosbox.conf') continue
-    const targetName =
-      commonRoot && name.startsWith(commonRoot) ? name.slice(commonRoot.length) : name
+    const targetName = stripRoot(name)
     if (targetName) {
       outputEntries[targetName] = content
     }
   }
 
-  const effectiveExecPath =
-    commonRoot && executablePath.startsWith(commonRoot)
-      ? executablePath.slice(commonRoot.length)
-      : executablePath
+  outputEntries['.jsdos/dosbox.conf'] = strToU8(
+    buildDosboxConf({
+      executablePath: stripRoot(options.executablePath),
+      customAutoexec: options.customAutoexec,
+      mountCdrom: options.mountCdrom,
+      cdImagePath: stripRoot(options.cdImagePath),
+    }),
+  )
 
-  outputEntries['.jsdos/dosbox.conf'] = strToU8(buildDosboxConf(effectiveExecPath))
-
-  // Store uncompressed (level 0) in memory for instant startup on mobile devices
   return zipSync(outputEntries, { level: 0 })
 }
 
 export const prepareDosBundleBytes = (
   romBytes: Uint8Array,
   fileName: string,
-  selectedExecutable?: string,
+  options: string | PrepareDosBundleOptions = {},
 ): Uint8Array => {
+  const normalized: PrepareDosBundleOptions =
+    typeof options === 'string' ? { selectedExecutable: options } : options
+
   const lower = fileName.toLowerCase()
   const isNativeJsDos = lower.endsWith('.jsdos')
+  const hasCustomOverride = Boolean(
+    normalized.selectedExecutable || normalized.customAutoexec?.trim() || normalized.mountCdrom,
+  )
 
-  if (isNativeJsDos && !selectedExecutable) {
+  if (isNativeJsDos && !hasCustomOverride) {
     return romBytes
   }
 
   const inspection = inspectZipArchive(romBytes, fileName)
-  if (inspection.kind === 'jsdos-bundle' && !selectedExecutable) {
+  if (inspection.kind === 'jsdos-bundle' && !hasCustomOverride) {
     return romBytes
   }
 
+  const cdImagePath =
+    inspection.kind === 'dos-zip' || inspection.kind === 'jsdos-bundle'
+      ? inspection.cdImagePath
+      : undefined
+
   const targetExecutable =
-    selectedExecutable ||
+    normalized.selectedExecutable ||
     (inspection.kind === 'dos-zip' || inspection.kind === 'jsdos-bundle'
       ? inspection.suggestedExecutable
       : undefined)
 
-  if (!targetExecutable) {
+  if (!targetExecutable && !normalized.customAutoexec?.trim()) {
     if (isNativeJsDos) return romBytes
     throw new Error("Aucun exécutable MS-DOS (.exe, .bat, .com) détecté dans l'archive.")
   }
 
-  return packageDosZipAsJsDos(romBytes, targetExecutable)
+  const shouldMountCd =
+    normalized.mountCdrom ?? (inspection.kind === 'dos-zip' ? inspection.looksLikeInstaller : false)
+
+  return packageDosZipAsJsDos(romBytes, {
+    executablePath: targetExecutable,
+    customAutoexec: normalized.customAutoexec,
+    mountCdrom: shouldMountCd,
+    cdImagePath,
+  })
 }

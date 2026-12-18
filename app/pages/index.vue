@@ -37,7 +37,14 @@ const openEditGame = (game: LibraryGame) => {
 
 const handleSaveGameDetails = async (
   gameHash: string,
-  details: { title: string; description: string; coverUrl: string; dosExecutable?: string },
+  details: {
+    title: string
+    description: string
+    coverUrl: string
+    dosExecutable?: string
+    dosAutoexec?: string
+    dosMountCdrom?: boolean
+  },
 ) => {
   await updateGameDetails(gameHash, details)
   feedbackMessage.value = `Fiche de « ${details.title} » mise à jour.`
