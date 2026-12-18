@@ -1,7 +1,3 @@
-/*
-  Thème Tailwind personnalisé : palette néon rétro, polices pixel,
-  extensions pour les ombres et les animations.
-*/
 import type { Config } from 'tailwindcss'
 
 export default (<Config>{
@@ -10,20 +6,23 @@ export default (<Config>{
       colors: {
         neon: {
           cyan: '#00fff5',
-          magenta: '#ff00ff',
-          green: '#0f0',
-          yellow: '#ff0',
-          red: '#e94560',
+          magenta: '#ff2a9d',
+          green: '#22c55e',
+          yellow: '#facc15',
+          red: '#f43f5e',
         },
         dark: {
-          DEFAULT: '#1a1a2e',
+          DEFAULT: '#090d1a',
+          surface: '#111831',
           card: '#16213e',
+          elevated: '#1d2b53',
           accent: '#0f3460',
         },
       },
       fontFamily: {
-        pixel: ['"Press Start 2P"', 'cursive'],
-        retro: ['VT323', 'monospace'],
+        pixel: ['"Press Start 2P"', 'monospace'],
+        retro: ['VT323', 'ui-monospace', 'monospace'],
+        sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
       },
     },
   },
