@@ -12,7 +12,7 @@
 - ❓ **Built-in Help, Controls & FAQ**: Accessible from the hub header, compact icon footer, and player top bar, including AZERTY/QWERTY keyboard mappings, touch/Bluetooth usage, and BYOR FAQ.
 - 🎮 **Multi-Engine Browser Emulation**:
   - **Consoles (`Nostalgist.js` / Libretro WASM)**: Game Boy (`gambatte`), Game Boy Color (`gambatte`), Game Boy Advance (`mgba`), Super Nintendo (`snes9x`), NES (`fceumm`), Mega Drive, Master System, and Game Gear (`genesis_plus_gx`) — including auto-extraction of zipped console ROMs.
-  - **MS-DOS (`js-dos` v8 + `fflate`)**: Load `.jsdos` bundles **or raw MS-DOS `.zip` archives** directly (automatic executable ranking, in-browser `.jsdos` bundling, live executable switcher, relative mobile touch trackpad with drag/2-finger right click, and per-game custom touch shortcuts).
+  - **MS-DOS (`js-dos` v8 + `fflate`)**: Load `.jsdos` bundles **or raw MS-DOS `.zip` archives** directly (automatic executable ranking, in-browser `.jsdos` bundling, live executable switcher, optional CD-ROM `D:` mount, DOS prompt mode `C:\>`, custom `[autoexec]` for installer archives, relative mobile touch trackpad with drag/2-finger right click, and per-game custom touch shortcuts).
 - 📱 **Smartphone-First Controls & Bluetooth Gamepad Support**:
   - **Portrait handheld dock** (game viewport on top with zero overlap, draggable multi-touch D-pad with diagonals, adaptive face/shoulder buttons per console, haptic feedback, quick save/load & ×2 fast-forward).
   - **Landscape overlay** for full-screen play.
