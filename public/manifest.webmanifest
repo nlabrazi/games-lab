@@ -1,14 +1,14 @@
 {
-  "name": "Games Lab – Portfolio Jeux Rétro",
+  "name": "Games Lab — Hub Rétro-Gaming",
   "short_name": "Games Lab",
-  "description": "Jeux rétro et arcade jouables directement dans le navigateur",
+  "description": "Hub rétro-gaming BYOR dans le navigateur : GB, GBC, GBA, SNES, NES, Mega Drive et MS-DOS avec sauvegardes cloud",
   "start_url": "/",
   "id": "/",
-  "display": "fullscreen",
-  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#0a0f1f",
-  "theme_color": "#0a0f1f",
+  "background_color": "#090d1a",
+  "theme_color": "#090d1a",
   "icons": [
     {
       "src": "/favicon.ico",

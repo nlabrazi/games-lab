@@ -1,10 +1,5 @@
-const defaultDosGamesDir = import.meta.dev ? 'local/dos-games' : 'public/dos-games'
-const defaultDosSavesDir = import.meta.dev ? 'local/dos-saves' : 'data/dos-saves'
+const defaultSavesDir = import.meta.dev ? 'local/saves' : 'data/saves'
 
-/*
-  Configuration Nuxt 4 : activation de Tailwind, import global des CSS,
-  meta tags rétro et police Google.
-*/
 export default defineNuxtConfig({
   extends: ['@nlabrazi/nuxt-layer'],
   compatibilityDate: '2026-04-22',
@@ -19,8 +14,9 @@ export default defineNuxtConfig({
     health: {
       service: 'games-lab',
     },
-    dosGamesDir: defaultDosGamesDir,
-    dosSavesDir: defaultDosSavesDir,
+    savesDir: defaultSavesDir,
+    syncPassword: '',
+    sessionSecret: '',
     public: {
       umami: {
         websiteId: '1477bf65-b3e0-48dd-9e06-ac9bdc3a8f04',
@@ -29,31 +25,27 @@ export default defineNuxtConfig({
       site: {
         name: 'Games Lab',
         url: 'https://games-lab.nabster.dev',
-        description: 'Jeux rétro jouables dans le navigateur',
+        description:
+          'Hub rétro-gaming BYOR dans le navigateur (consoles & MS-DOS) avec saves cloud',
       },
-      dosGamesBaseUrl: '/api/dos-games',
-      dosSavesBaseUrl: '/api/dos-saves',
       jsDosScriptUrl: 'https://v8.js-dos.com/latest/js-dos.js',
       jsDosStyleUrl: 'https://v8.js-dos.com/latest/js-dos.css',
       jsDosPathPrefix: 'https://v8.js-dos.com/latest/emulators/',
+      libretroCoresBaseUrl: '',
     },
   },
-  css: [
-    '~/assets/css/base.css',
-    '~/assets/css/crt.css',
-    '~/assets/css/glitch.css',
-    '~/assets/css/buttons.css',
-    '~/assets/css/starfield.css',
-  ],
+  css: ['~/assets/css/base.css', '~/assets/css/crt.css', '~/assets/css/starfield.css'],
   app: {
     head: {
-      title: 'Games Lab – Portfolio Jeux Rétro',
+      htmlAttrs: {
+        lang: 'fr',
+      },
+      title: 'Games Lab — Hub Rétro-Gaming',
       meta: [
         { charset: 'utf-8' },
         {
           name: 'viewport',
-          content:
-            'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover',
+          content: 'width=device-width, initial-scale=1.0, viewport-fit=cover',
         },
         { name: 'theme-color', content: '#0a0f1f' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
@@ -63,7 +55,8 @@ export default defineNuxtConfig({
         {
           key: 'description',
           name: 'description',
-          content: 'Jeux rétro jouables dans le navigateur',
+          content:
+            'Hub rétro-gaming BYOR dans le navigateur : GB, GBC, GBA, SNES, NES, Mega Drive & MS-DOS.',
         },
       ],
       link: [

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Games Lab V2 (BYOR Retro Hub)** :
+  - Multi-system BYOR (Bring Your Own ROM / Archive) library persisted locally on-device via OPFS (with IndexedDB fallback) and deterministic ROM fingerprinting (`gameHash`) — zero ROM hosted on the server
+  - Libretro WASM console emulation via `nostalgist` supporting GB, GBC, GBA, SNES, NES, Mega Drive, Master System, and Game Gear
+  - BYOR MS-DOS player adapter (`js-dos` v8) loading local `.jsdos` bundles directly from OPFS with fixed save persistence hooks
+  - Mobile-first retro-neon UI overhaul: portrait handheld touch gamepad (non-overlapping screen, draggable multi-touch D-pad, adaptive console layouts, haptics), landscape semi-transparent overlay, automatic Bluetooth controller detection (Gamepad API), and DOS virtual controls
+  - Local SRAM + 3 quick Save State slots (with thumbnails) + 1-click export/import
+  - Password-protected Cloud Save Sync (`/api/auth/*`, `/api/saves/[gameHash]/[slot]`) with `timingSafeEqual` verification, in-memory login rate limiting, HMAC-SHA256 `HttpOnly` session cookies, gzip compression, and optimistic `409` conflict detection
+  - Boxart game tiles with Libretro `Named_Boxarts` resolution, automatic Wikipedia FR/EN game description lookup (`/api/game-info`), custom cover/description editor dialog, Help/FAQ dialog (AZERTY/QWERTY guide), and compact icon footer
+  - Zero-friction MS-DOS `.zip` support (`fflate`): client-side ZIP inspection, automatic console ROM extraction, smart DOS executable ranking & live switcher, dynamic `.jsdos` bundling, optional CD-ROM (`D:`) mount, DOS prompt mode (`C:\>`), custom `[autoexec]` for installer archives, relative touch trackpad (drag & 2-finger right-click), and per-game custom touch shortcuts
+
+### Removed
+
+- Legacy portfolio mini-games (*Pixel Invaders*, *Dungeon Quest*, *Puzzle Blocks*, *Street Fighter*), hardcoded static MS-DOS catalog (`dosGames.ts`), and unauthenticated `/api/dos-games` & `/api/dos-saves` endpoints
+
 ## [v0.15.0] - 2026-11-26
 
 ### Added

@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 
 export interface UseFullscreenOptions {
   target?: () => HTMLElement | null | undefined

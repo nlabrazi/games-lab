@@ -1,14 +1,14 @@
-<!--
-  Layout racine de l'application.
-  Intègre le fond étoilé, le CRT overlay, et le contenu principal.
--->
+<script setup lang="ts">
+import { computed } from 'vue'
+
+const route = useRoute()
+const isPlayerRoute = computed(() => route.path.startsWith('/play/'))
+</script>
+
 <template>
-  <div class="relative min-h-screen bg-dark font-retro text-white">
-    <!-- Fond animé -->
-    <Starfield class="fixed inset-0 z-0" />
-    <!-- Overlay CRT (scanlines + vignette) -->
-    <div class="crt-overlay fixed inset-0 z-10 pointer-events-none" />
-    <!-- Contenu principal -->
+  <div class="relative min-h-dvh bg-dark font-sans text-slate-100">
+    <Starfield v-if="!isPlayerRoute" class="pointer-events-none fixed inset-0 z-0 opacity-65" />
+    <div v-if="!isPlayerRoute" class="crt-overlay pointer-events-none fixed inset-0 z-10" />
     <div class="relative z-20">
       <NuxtPage />
     </div>

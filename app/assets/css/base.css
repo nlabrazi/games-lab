@@ -1,36 +1,149 @@
-/*
-  Styles de base : reset, body, polices, couleurs globales.
-*/
+:root {
+  --bg-canvas: #090d1a;
+  --bg-surface: #111831;
+  --bg-card: #16213e;
+  --bg-elevated: #1d2b53;
+  --border-subtle: rgba(0, 255, 245, 0.22);
+  --border-strong: rgba(0, 255, 245, 0.55);
+  --accent-cyan: #00fff5;
+  --accent-magenta: #ff2a9d;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --target-size: 36px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
 *,
 *::before,
 *::after {
-  margin: 0;
-  padding: 0;
   box-sizing: border-box;
 }
 
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  color-scheme: dark;
+  scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+}
+
 body {
-  @apply bg-dark font-retro text-white antialiased;
-  line-height: 1.6;
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Titre de section */
-.section-title {
-  text-shadow: 0 0 10px #00fff5, 0 0 25px rgba(0, 255, 245, 0.67);
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
-/* Animation de clignotement pour l'icône du logo */
-@keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.3;
-  }
+p,
+li {
+  text-wrap: pretty;
 }
 
-.animate-blink {
-  animation: blink 2s infinite;
+:where(button, a, input, select, textarea) {
+  min-block-size: var(--target-size);
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+/* Native modal dialog scroll containment (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(4, 7, 18, 0.78);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.retro-surface {
+  background: linear-gradient(180deg, rgba(22, 33, 62, 0.92), rgba(14, 21, 44, 0.96));
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.retro-glow-title {
+  text-shadow:
+    0 0 12px rgba(0, 255, 245, 0.55),
+    0 0 28px rgba(0, 255, 245, 0.2);
+}
+
+.retro-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(0, 255, 245, 0.75);
+  background: linear-gradient(135deg, rgba(0, 255, 245, 0.22), rgba(255, 42, 157, 0.22));
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 120ms ease;
+}
+
+.retro-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 18px rgba(0, 255, 245, 0.35);
+}
+
+.retro-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.retro-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(17, 24, 49, 0.88);
+  color: var(--text-primary);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 120ms ease;
+}
+
+.retro-btn-secondary:hover:not(:disabled) {
+  border-color: rgba(0, 255, 245, 0.55);
+  background: rgba(29, 43, 83, 0.92);
+}
+
+.retro-btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.retro-btn-primary:disabled,
+.retro-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
