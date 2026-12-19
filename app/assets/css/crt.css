@@ -5,19 +5,89 @@
     rgba(0, 0, 0, 0.14) 2px,
     transparent 4px
   );
-  opacity: 0.55;
+  opacity: 0.42;
 }
 
 .crt-overlay::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at center, rgba(9, 13, 26, 0) 62%, rgba(0, 0, 0, 0.58) 100%);
+  background: radial-gradient(ellipse at center, rgba(9, 13, 26, 0) 64%, rgba(0, 0, 0, 0.55) 100%);
   pointer-events: none;
+}
+
+.crt-tube-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.02) 0,
+    rgba(255, 255, 255, 0.02) 1px,
+    rgba(0, 0, 0, 0.22) 2px,
+    rgba(0, 0, 0, 0.22) 3px
+  );
+}
+
+.crt-tube-sheen {
+  background:
+    radial-gradient(ellipse at 18% 8%, rgba(255, 255, 255, 0.075), transparent 46%),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.52) 100%);
+}
+
+.crt-speaker-grille {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(4, 7, 15, 0.88) 0 3px,
+    rgba(148, 163, 184, 0.1) 3px 6px
+  );
+}
+
+@keyframes crt-channel-zap {
+  0% {
+    opacity: 0.72;
+    transform: scaleY(0.16);
+  }
+  45% {
+    opacity: 0.42;
+    transform: scaleY(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(1);
+  }
+}
+
+.crt-zap-flash {
+  animation: crt-channel-zap 180ms ease-out forwards;
+}
+
+/* Dynamic high-contrast accent pill (Modern Web Guidance contrast-color + fallback) */
+.dynamic-accent-badge {
+  background-color: var(--badge-bg, #00fff5);
+  color: #090d1a;
+}
+
+@supports (color: color(from red xyz x y z)) and (opacity: sign(1)) {
+  .dynamic-accent-badge {
+    --wcag-y-threshold: 0.17913;
+    --y: max(0, sign(var(--wcag-y-threshold) - y));
+    color: color(
+      from var(--badge-bg, #00fff5) xyz calc(var(--y) * 0.9505) var(--y) calc(var(--y) * 1.089)
+    );
+  }
+}
+
+@supports (color: contrast-color(red)) {
+  .dynamic-accent-badge {
+    color: contrast-color(var(--badge-bg, #00fff5));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .crt-overlay {
-    opacity: 0.3;
+    opacity: 0.24;
+  }
+
+  .crt-zap-flash {
+    animation: none;
+    opacity: 0;
   }
 }

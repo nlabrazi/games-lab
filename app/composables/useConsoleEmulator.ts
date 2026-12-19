@@ -2,6 +2,7 @@ import type { Nostalgist } from 'nostalgist'
 import { ref } from 'vue'
 import { getSystemDefinition } from '~/data/systems'
 import type { LibraryGame } from '~/types/emulator'
+import { readBiosBinariesForSystem } from '~/utils/bios-storage'
 
 export interface CapturedSaveState {
   data: Uint8Array
@@ -71,6 +72,21 @@ export const useConsoleEmulator = () => {
 
       const sramBaseName = game.fileName.replace(/\.[^.]+$/, '')
 
+      const localBiosFiles = system.biosSpec
+        ? await readBiosBinariesForSystem(game.systemId).catch(() => [])
+        : []
+      const biosPayload =
+        localBiosFiles.length > 0
+          ? localBiosFiles.map(({ fileName, data }) => {
+              const copy = new Uint8Array(data.byteLength)
+              copy.set(data)
+              return {
+                fileName,
+                fileContent: new Blob([copy], { type: 'application/octet-stream' }),
+              }
+            })
+          : undefined
+
       instance = await NostalgistClass.launch({
         element: canvas,
         core: system.coreName,
@@ -78,6 +94,7 @@ export const useConsoleEmulator = () => {
           fileName: game.fileName,
           fileContent: romBlob,
         },
+        ...(biosPayload ? { bios: biosPayload } : {}),
         sram: sramBlob
           ? {
               fileName: `${sramBaseName}.${system.sramType ?? 'srm'}`,

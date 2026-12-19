@@ -12,7 +12,7 @@ const clearDb = () =>
     req.onblocked = () => resolve()
   })
 
-describe('Home Hub (pages/index.vue) + useLibrary', () => {
+describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
   beforeEach(async () => {
     await clearDb()
   })
@@ -22,7 +22,7 @@ describe('Home Hub (pages/index.vue) + useLibrary', () => {
     await clearDb()
   })
 
-  it('imports ROMs into local library, filters them, toggles favorites, and deletes them', async () => {
+  it('switches console CRT channels, imports local ROMs, toggles favorites, edits, searches, and deletes', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url.includes('/api/game-info')) {
@@ -45,13 +45,23 @@ describe('Home Hub (pages/index.vue) + useLibrary', () => {
     const wrapper = await mountSuspended(IndexPage)
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Charge tes propres jeux (BYOR)')
+      expect(wrapper.text()).toContain('Salon Multi-Consoles')
     })
 
-    const input = wrapper.find('input[type="file"]').element as HTMLInputElement
+    // Zap TV to SNES channel
+    await wrapper.find('#console-tab-snes').trigger('click')
+    expect(wrapper.text()).toContain('Prêt pour Super Nintendo')
+    expect(wrapper.text()).toContain('CH-04')
+
+    // Zap back to AV-0 All
+    await wrapper.find('#console-tab-all').trigger('click')
+
+    const input = wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]')
+      .element as HTMLInputElement
     const snesRom = new File([new Uint8Array([1, 2, 3, 4])], 'Chrono_Trigger_(USA).sfc')
     const badFile = new File([new Uint8Array([9, 9])], 'notes.txt')
     Object.defineProperty(input, 'files', { value: [snesRom, badFile], configurable: true })
-    await wrapper.find('input[type="file"]').trigger('change')
+    await wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]').trigger('change')
 
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Chrono Trigger')
@@ -100,6 +110,71 @@ describe('Home Hub (pages/index.vue) + useLibrary', () => {
     await confirmBtn?.trigger('click')
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Charge tes propres jeux (BYOR)')
+    })
+
+    wrapper.unmount()
+  })
+
+  it('displays authenticated cloud history games and relinks a local ROM on demand', async () => {
+    const cloudHash = 'c'.repeat(64)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/auth/session')) {
+        return new Response(JSON.stringify({ configured: true, authenticated: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/library')) {
+        return new Response(
+          JSON.stringify({
+            games: [
+              {
+                gameHash: cloudHash,
+                title: 'Donkey Kong Country',
+                systemId: 'snes',
+                fileName: 'DKC.sfc',
+                sizeBytes: 4_194_304,
+                description: 'Plateforme culte de Rare.',
+                favorite: false,
+                addedAt: '2026-12-18T10:00:00.000Z',
+                lastPlayedAt: '2026-12-19T08:00:00.000Z',
+                playTimeSeconds: 900,
+                updatedAt: '2026-12-19T08:00:00.000Z',
+                cloudSaveSlots: ['sram'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ found: false, description: '' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    const wrapper = await mountSuspended(IndexPage)
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Donkey Kong Country')
+      expect(wrapper.text()).toContain('ROM à charger')
+    })
+
+    // Trigger relink flow with a different ROM revision -> imports & shows clear mismatch notice
+    const relinkInput = wrapper.find(
+      'input[aria-label="Charger la ROM locale pour le jeu sélectionné"]',
+    )
+    const clickSpy = vi.spyOn(relinkInput.element as HTMLInputElement, 'click')
+    await wrapper.find('button.card-link').trigger('click')
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+
+    const romFile = new File([new Uint8Array([7, 8, 9, 10])], 'DKC_EU.sfc')
+    Object.defineProperty(relinkInput.element, 'files', { value: [romFile], configurable: true })
+    await relinkInput.trigger('change')
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('empreinte diffère')
+      expect(wrapper.text()).toContain('Lancer quand même')
     })
 
     wrapper.unmount()

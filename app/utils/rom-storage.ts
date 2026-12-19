@@ -1,13 +1,14 @@
-import { detectSystemFromFileName, formatGameTitle } from '~/data/systems'
+import { detectSystemFromFileName, formatGameTitle, SUPPORTED_EXTENSIONS } from '~/data/systems'
 import type { LibraryGame, StorageUsageEstimate, SystemId } from '~/types/emulator'
 import { extractZipEntry, inspectZipArchive } from './dos-zip'
 import { computeRomFingerprint } from './game-hash'
 
 export const GAMES_LAB_DB_NAME = 'games-lab-v2'
-export const GAMES_LAB_DB_VERSION = 1
+export const GAMES_LAB_DB_VERSION = 2
 export const LIBRARY_STORE = 'library'
 export const ROM_BLOBS_STORE = 'rom-blobs'
 export const SAVES_STORE = 'saves'
+export const BIOS_STORE = 'bios'
 
 const OPFS_ROMS_DIR = 'roms'
 
@@ -32,6 +33,10 @@ export const openGamesLabDb = (): Promise<IDBDatabase> =>
       if (!db.objectStoreNames.contains(SAVES_STORE)) {
         const savesStore = db.createObjectStore(SAVES_STORE, { keyPath: 'key' })
         savesStore.createIndex('by-game', 'gameHash', { unique: false })
+      }
+      if (!db.objectStoreNames.contains(BIOS_STORE)) {
+        const biosStore = db.createObjectStore(BIOS_STORE, { keyPath: 'id' })
+        biosStore.createIndex('by-system', 'systemId', { unique: false })
       }
     }
 
@@ -164,7 +169,7 @@ export const importRomFile = async (
   let dosExecutables: string[] | undefined
   let dosMountCdrom: boolean | undefined
 
-  if (isZipFile || isJsDosFile) {
+  if ((isZipFile || isJsDosFile) && forcedSystemId !== 'arcade') {
     try {
       const inspection = inspectZipArchive(bytes, file.name)
       if (
@@ -199,7 +204,7 @@ export const importRomFile = async (
 
   if (!systemId) {
     throw new Error(
-      `Format non reconnu pour « ${file.name} ». Choisissez un système ou une archive ROM/MS-DOS valide.`,
+      `Format non reconnu pour « ${file.name} ». Formats acceptés : ${SUPPORTED_EXTENSIONS.join(', ')}.`,
     )
   }
 
@@ -222,6 +227,8 @@ export const importRomFile = async (
         systemId,
         sizeBytes: bytes.byteLength,
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
+        romAvailable: true,
+        updatedAt: now,
         dosExecutable: existing.dosExecutable ?? dosExecutable,
         dosExecutables: dosExecutables ?? existing.dosExecutables,
         dosMountCdrom: existing.dosMountCdrom ?? dosMountCdrom,
@@ -237,8 +244,10 @@ export const importRomFile = async (
         sizeBytes: bytes.byteLength,
         addedAt: now,
         lastPlayedAt: null,
+        updatedAt: now,
         favorite: false,
         storageBackend: storedInOpfs ? 'opfs' : 'idb',
+        romAvailable: true,
         playTimeSeconds: 0,
         dosExecutable,
         dosExecutables,
@@ -251,11 +260,16 @@ export const importRomFile = async (
 
 export const listLibraryGames = async (): Promise<LibraryGame[]> => {
   const items = await withStore<LibraryGame[]>(LIBRARY_STORE, 'readonly', (store) => store.getAll())
-  return items.sort((a, b) => {
-    const aTime = a.lastPlayedAt ?? a.addedAt
-    const bTime = b.lastPlayedAt ?? b.addedAt
-    return bTime.localeCompare(aTime)
-  })
+  return items
+    .map((item) => ({
+      ...item,
+      romAvailable: true,
+    }))
+    .sort((a, b) => {
+      const aTime = a.lastPlayedAt ?? a.addedAt
+      const bTime = b.lastPlayedAt ?? b.addedAt
+      return bTime.localeCompare(aTime)
+    })
 }
 
 export const getLibraryGame = async (gameHash: string): Promise<LibraryGame | null> => {
@@ -293,22 +307,47 @@ export const updateLibraryGame = async (
     >
   >,
 ): Promise<LibraryGame | null> => {
-  const existing = await getLibraryGame(gameHash)
-  if (!existing) return null
+  const db = await openGamesLabDb()
+  try {
+    return await new Promise<LibraryGame | null>((resolve, reject) => {
+      const tx = db.transaction(LIBRARY_STORE, 'readwrite')
+      const store = tx.objectStore(LIBRARY_STORE)
+      const getReq = store.get(gameHash)
+      let result: LibraryGame | null = null
 
-  const updated: LibraryGame = {
-    ...existing,
-    ...patch,
-    title: patch.title !== undefined ? patch.title.trim() || existing.title : existing.title,
-    description: patch.description !== undefined ? patch.description.trim() : existing.description,
-    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl.trim() || undefined : existing.coverUrl,
-    fallbackCoverUrl:
-      patch.fallbackCoverUrl !== undefined
-        ? patch.fallbackCoverUrl.trim() || undefined
-        : existing.fallbackCoverUrl,
+      getReq.onerror = () => reject(getReq.error)
+      getReq.onsuccess = () => {
+        const existing = getReq.result as LibraryGame | undefined
+        if (!existing) {
+          result = null
+          return
+        }
+
+        const updated: LibraryGame = {
+          ...existing,
+          ...patch,
+          updatedAt: new Date().toISOString(),
+          title: patch.title !== undefined ? patch.title.trim() || existing.title : existing.title,
+          description:
+            patch.description !== undefined ? patch.description.trim() : existing.description,
+          coverUrl:
+            patch.coverUrl !== undefined ? patch.coverUrl.trim() || undefined : existing.coverUrl,
+          fallbackCoverUrl:
+            patch.fallbackCoverUrl !== undefined
+              ? patch.fallbackCoverUrl.trim() || undefined
+              : existing.fallbackCoverUrl,
+        }
+        result = updated
+        const putReq = store.put(updated)
+        putReq.onerror = () => reject(putReq.error)
+      }
+
+      tx.oncomplete = () => resolve(result)
+      tx.onerror = () => reject(tx.error)
+    })
+  } finally {
+    db.close()
   }
-  await withStore(LIBRARY_STORE, 'readwrite', (store) => store.put(updated))
-  return updated
 }
 
 export const deleteLibraryGame = async (

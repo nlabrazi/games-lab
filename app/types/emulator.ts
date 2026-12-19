@@ -7,30 +7,72 @@ export type SystemId =
   | 'megadrive'
   | 'mastersystem'
   | 'gamegear'
+  | 'sega32x'
+  | 'ps1'
+  | 'pce'
+  | 'ngp'
+  | 'wswan'
+  | 'lynx'
+  | 'arcade'
   | 'dos'
+
+export type ChannelId = 'all' | SystemId
 
 export type EngineKind = 'libretro' | 'jsdos'
 
-export type GamepadLayout = 'handheld-2' | 'handheld-4' | 'snes-6' | 'nes-2' | 'sega-6' | 'dos'
+export type GamepadLayout =
+  | 'handheld-2'
+  | 'handheld-4'
+  | 'snes-6'
+  | 'nes-2'
+  | 'sega-6'
+  | 'ps1-10'
+  | 'dos'
 
 export type SaveSlotId = 'sram' | 'autosave' | 'slot-1' | 'slot-2' | 'slot-3' | 'dos'
 
 export type SaveEncoding = 'gzip' | 'raw'
 
-export interface SystemDefinition {
-  id: SystemId
+export interface BiosSpec {
+  label: string
+  accept: string
+  examples: readonly string[]
+  hint: string
+}
+
+export interface LocalBiosRecord {
+  id: string
+  systemId: SystemId
+  fileName: string
+  sizeBytes: number
+  addedAt: string
+  storageBackend: 'opfs' | 'idb'
+}
+
+export interface ChannelTheme {
+  id: ChannelId
+  channelCode: string
   name: string
   shortName: string
   manufacturer: string
+  releaseYear: string
+  accentColor: string
+  ambientHex: string
+  glowHex: string
+  tagline: string
+}
+
+export interface SystemDefinition extends ChannelTheme {
+  id: SystemId
   engine: EngineKind
   coreName?: string
   extensions: readonly string[]
-  accentColor: string
   aspectRatio: string
   gamepadLayout: GamepadLayout
   sramType?: 'srm' | 'sav'
   supportsSaveStates: boolean
   libretroThumbnailDir?: string
+  biosSpec?: BiosSpec
 }
 
 export interface DosCustomShortcut {
@@ -39,6 +81,29 @@ export interface DosCustomShortcut {
   keyCode: number
   key: string
   code: string
+}
+
+export interface CloudLibraryEntry {
+  gameHash: string
+  title: string
+  systemId: SystemId
+  fileName: string
+  sizeBytes: number
+  description?: string
+  coverUrl?: string
+  fallbackCoverUrl?: string
+  favorite: boolean
+  addedAt: string
+  lastPlayedAt: string | null
+  playTimeSeconds: number
+  updatedAt: string
+  dosExecutable?: string
+  dosExecutables?: string[]
+  dosAutoexec?: string
+  dosMountCdrom?: boolean
+  dosShortcuts?: DosCustomShortcut[]
+  cloudSaveSlots?: SaveSlotId[]
+  cloudSaveUpdatedAt?: string
 }
 
 export interface LibraryGame {
@@ -54,8 +119,12 @@ export interface LibraryGame {
   sizeBytes: number
   addedAt: string
   lastPlayedAt: string | null
+  updatedAt?: string
   favorite: boolean
-  storageBackend: 'opfs' | 'idb'
+  storageBackend: 'opfs' | 'idb' | 'cloud'
+  romAvailable?: boolean
+  cloudSaveSlots?: SaveSlotId[]
+  cloudSaveUpdatedAt?: string
   playTimeSeconds: number
   dosExecutable?: string
   dosExecutables?: string[]

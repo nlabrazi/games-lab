@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useCloudAuth } from '~/composables/useCloudAuth'
+import { useLibrary } from '~/composables/useLibrary'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -11,6 +12,7 @@ const passwordInputId = useId()
 
 const { configured, authenticated, isLoading, errorMessage, refreshSession, login, logout } =
   useCloudAuth()
+const { syncCloudLibrary, clearCloudHistory } = useLibrary()
 
 const isOutsideDialog = (event: PointerEvent, dialog: HTMLDialogElement): boolean => {
   const rect = dialog.getBoundingClientRect()
@@ -57,12 +59,14 @@ const handleSubmit = async () => {
   const ok = await login(password.value)
   if (ok) {
     password.value = ''
+    await syncCloudLibrary()
     closeDialog()
   }
 }
 
 const handleLogout = async () => {
   await logout()
+  clearCloudHistory()
   closeDialog()
 }
 
@@ -117,7 +121,7 @@ onBeforeUnmount(() => {
             Sync Cloud
           </h1>
           <p class="mt-1 text-sm text-slate-300">
-            Synchronise tes sauvegardes entre ton PC et ton smartphone sans jamais envoyer tes ROMs.
+            Accède à ton historique de bibliothèque et synchronise tes sauvegardes entre PC et smartphone — sans jamais héberger tes ROMs.
           </p>
         </div>
         <button
@@ -144,7 +148,7 @@ onBeforeUnmount(() => {
           <span class="h-3 w-3 shrink-0 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400" aria-hidden="true" />
           <div class="text-sm">
             <p class="font-semibold text-emerald-300">Session cloud déverrouillée</p>
-            <p class="text-slate-300">Tes sauvegardes SRAM, save states et DOS peuvent être synchronisées.</p>
+            <p class="text-slate-300">Ton historique de jeux et tes sauvegardes (SRAM, save states, DOS) sont synchronisés.</p>
           </div>
         </div>
 

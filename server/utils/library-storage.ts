@@ -1,0 +1,386 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { createError, type H3Event } from 'h3'
+import { listAllCloudSaves, resolveSavesRoot, type SaveSlotId } from './save-storage'
+
+const LIBRARY_FILE_NAME = 'library-history.json'
+const MAX_LIBRARY_ENTRIES = 500
+const MAX_COVER_URL_LENGTH = 65_536
+const GAME_HASH_PATTERN = /^[a-f0-9]{16,64}$/
+const ALLOWED_SYSTEM_IDS = new Set([
+  'gb',
+  'gbc',
+  'gba',
+  'snes',
+  'nes',
+  'megadrive',
+  'mastersystem',
+  'gamegear',
+  'sega32x',
+  'ps1',
+  'pce',
+  'ngp',
+  'wswan',
+  'lynx',
+  'arcade',
+  'dos',
+])
+
+export interface CloudDosShortcut {
+  id: string
+  label: string
+  keyCode: number
+  key: string
+  code: string
+}
+
+export interface CloudLibraryEntry {
+  gameHash: string
+  title: string
+  systemId: string
+  fileName: string
+  sizeBytes: number
+  description?: string
+  coverUrl?: string
+  fallbackCoverUrl?: string
+  favorite: boolean
+  addedAt: string
+  lastPlayedAt: string | null
+  playTimeSeconds: number
+  updatedAt: string
+  dosExecutable?: string
+  dosExecutables?: string[]
+  dosAutoexec?: string
+  dosMountCdrom?: boolean
+  dosShortcuts?: CloudDosShortcut[]
+  cloudSaveSlots?: SaveSlotId[]
+  cloudSaveUpdatedAt?: string
+}
+
+interface StoredLibraryFile {
+  version: 1
+  entries: Record<string, CloudLibraryEntry>
+}
+
+const sanitizeText = (value: unknown, maxLength: number): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const cleaned = value
+    .replace(/[\r\t]/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+  return cleaned || undefined
+}
+
+const sanitizeMultilineText = (value: unknown, maxLength: number): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const cleaned = value.replace(/\r/g, '').trim().slice(0, maxLength)
+  return cleaned || undefined
+}
+
+const sanitizeCoverUrl = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > MAX_COVER_URL_LENGTH) return undefined
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('data:image/')
+  ) {
+    return trimmed
+  }
+  return undefined
+}
+
+const sanitizeIsoDate = (value: unknown, fallback: string): string => {
+  if (typeof value !== 'string') return fallback
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : fallback
+}
+
+const sanitizeShortcuts = (value: unknown): CloudDosShortcut[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const cleaned: CloudDosShortcut[] = []
+  for (const item of value.slice(0, 16)) {
+    if (!item || typeof item !== 'object') continue
+    const raw = item as Record<string, unknown>
+    const id = sanitizeText(raw.id, 64)
+    const label = sanitizeText(raw.label, 32)
+    const key = sanitizeText(raw.key, 32)
+    const code = sanitizeText(raw.code, 32)
+    const keyCode =
+      typeof raw.keyCode === 'number' &&
+      Number.isInteger(raw.keyCode) &&
+      raw.keyCode >= 0 &&
+      raw.keyCode <= 255
+        ? raw.keyCode
+        : null
+    if (id && label && key && code && keyCode !== null) {
+      cleaned.push({ id, label, keyCode, key, code })
+    }
+  }
+  return cleaned.length > 0 ? cleaned : undefined
+}
+
+export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null => {
+  if (!input || typeof input !== 'object') return null
+  const raw = input as Record<string, unknown>
+
+  const gameHash = typeof raw.gameHash === 'string' ? raw.gameHash.trim().toLowerCase() : ''
+  if (!GAME_HASH_PATTERN.test(gameHash)) return null
+
+  const systemId = typeof raw.systemId === 'string' ? raw.systemId.trim() : ''
+  if (!ALLOWED_SYSTEM_IDS.has(systemId)) return null
+
+  const now = new Date().toISOString()
+  const title = sanitizeText(raw.title, 140) ?? 'Jeu sans titre'
+  const fileName = sanitizeText(raw.fileName, 220) ?? `${title}.${systemId}`
+  const sizeBytes =
+    typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) && raw.sizeBytes >= 0
+      ? Math.min(Math.round(raw.sizeBytes), 4 * 1024 * 1024 * 1024)
+      : 0
+  const playTimeSeconds =
+    typeof raw.playTimeSeconds === 'number' &&
+    Number.isFinite(raw.playTimeSeconds) &&
+    raw.playTimeSeconds >= 0
+      ? Math.min(Math.round(raw.playTimeSeconds), 365 * 24 * 3600)
+      : 0
+
+  const dosExecutables = Array.isArray(raw.dosExecutables)
+    ? raw.dosExecutables
+        .map((exe) => sanitizeText(exe, 180))
+        .filter((exe): exe is string => Boolean(exe))
+        .slice(0, 64)
+    : undefined
+
+  return {
+    gameHash,
+    title,
+    systemId,
+    fileName,
+    sizeBytes,
+    description: sanitizeText(raw.description, 600),
+    coverUrl: sanitizeCoverUrl(raw.coverUrl),
+    fallbackCoverUrl: sanitizeCoverUrl(raw.fallbackCoverUrl),
+    favorite: Boolean(raw.favorite),
+    addedAt: sanitizeIsoDate(raw.addedAt, now),
+    lastPlayedAt:
+      raw.lastPlayedAt === null || raw.lastPlayedAt === undefined
+        ? null
+        : sanitizeIsoDate(raw.lastPlayedAt, now),
+    playTimeSeconds,
+    updatedAt: sanitizeIsoDate(raw.updatedAt, now),
+    dosExecutable: sanitizeText(raw.dosExecutable, 180),
+    dosExecutables: dosExecutables && dosExecutables.length > 0 ? dosExecutables : undefined,
+    dosAutoexec: sanitizeMultilineText(raw.dosAutoexec, 1000),
+    dosMountCdrom: typeof raw.dosMountCdrom === 'boolean' ? raw.dosMountCdrom : undefined,
+    dosShortcuts: sanitizeShortcuts(raw.dosShortcuts),
+  }
+}
+
+const resolveLibraryFilePath = (event: H3Event): string =>
+  resolve(resolveSavesRoot(event), LIBRARY_FILE_NAME)
+
+const readStoredLibrary = async (event: H3Event): Promise<StoredLibraryFile> => {
+  const filePath = resolveLibraryFilePath(event)
+  try {
+    const raw = await readFile(filePath, 'utf8')
+    const parsed = JSON.parse(raw) as Partial<StoredLibraryFile>
+    const entries: Record<string, CloudLibraryEntry> = {}
+    if (parsed.entries && typeof parsed.entries === 'object') {
+      for (const value of Object.values(parsed.entries)) {
+        const clean = sanitizeLibraryEntry(value)
+        if (clean) {
+          entries[clean.gameHash] = clean
+        }
+      }
+    }
+    return { version: 1, entries }
+  } catch {
+    return { version: 1, entries: {} }
+  }
+}
+
+const writeStoredLibrary = async (event: H3Event, data: StoredLibraryFile): Promise<void> => {
+  const filePath = resolveLibraryFilePath(event)
+  await mkdir(dirname(filePath), { recursive: true })
+  const tmpPath = resolve(dirname(filePath), `.${LIBRARY_FILE_NAME}.${randomUUID()}.tmp`)
+
+  try {
+    await writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8')
+    await rename(tmpPath, filePath)
+  } catch (error) {
+    await rm(tmpPath, { force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+const mergeEntry = (
+  existing: CloudLibraryEntry | undefined,
+  incoming: CloudLibraryEntry,
+): CloudLibraryEntry => {
+  if (!existing) return incoming
+
+  const incomingTime = Date.parse(incoming.updatedAt) || 0
+  const existingTime = Date.parse(existing.updatedAt) || 0
+  const primary = incomingTime >= existingTime ? incoming : existing
+  const secondary = incomingTime >= existingTime ? existing : incoming
+
+  const latestLastPlayed =
+    primary.lastPlayedAt && secondary.lastPlayedAt
+      ? primary.lastPlayedAt.localeCompare(secondary.lastPlayedAt) >= 0
+        ? primary.lastPlayedAt
+        : secondary.lastPlayedAt
+      : (primary.lastPlayedAt ?? secondary.lastPlayedAt)
+
+  return {
+    ...secondary,
+    ...primary,
+    description: primary.description ?? secondary.description,
+    coverUrl: primary.coverUrl ?? secondary.coverUrl,
+    fallbackCoverUrl: primary.fallbackCoverUrl ?? secondary.fallbackCoverUrl,
+    lastPlayedAt: latestLastPlayed,
+    playTimeSeconds: Math.max(existing.playTimeSeconds, incoming.playTimeSeconds),
+    addedAt:
+      existing.addedAt.localeCompare(incoming.addedAt) <= 0 ? existing.addedAt : incoming.addedAt,
+    updatedAt: incomingTime >= existingTime ? incoming.updatedAt : existing.updatedAt,
+  }
+}
+
+const sortEntries = (entries: CloudLibraryEntry[]): CloudLibraryEntry[] =>
+  entries.sort((a, b) => {
+    const aTime = a.lastPlayedAt ?? a.cloudSaveUpdatedAt ?? a.addedAt
+    const bTime = b.lastPlayedAt ?? b.cloudSaveUpdatedAt ?? b.addedAt
+    return bTime.localeCompare(aTime)
+  })
+
+export const listCloudLibrary = async (event: H3Event): Promise<CloudLibraryEntry[]> => {
+  const [stored, allSaves] = await Promise.all([
+    readStoredLibrary(event),
+    listAllCloudSaves(event).catch(() => []),
+  ])
+
+  const savesByGame = new Map<
+    string,
+    {
+      slots: SaveSlotId[]
+      latestUpdatedAt: string
+      gameTitle?: string
+      systemId?: string
+    }
+  >()
+
+  for (const save of allSaves) {
+    const bucket = savesByGame.get(save.gameHash)
+    if (bucket) {
+      if (!bucket.slots.includes(save.slot)) {
+        bucket.slots.push(save.slot)
+      }
+      if (save.updatedAt > bucket.latestUpdatedAt) {
+        bucket.latestUpdatedAt = save.updatedAt
+      }
+      bucket.gameTitle ??= save.gameTitle
+      bucket.systemId ??= save.systemId
+    } else {
+      savesByGame.set(save.gameHash, {
+        slots: [save.slot],
+        latestUpdatedAt: save.updatedAt,
+        gameTitle: save.gameTitle,
+        systemId: save.systemId,
+      })
+    }
+  }
+
+  const merged = new Map<string, CloudLibraryEntry>()
+
+  for (const entry of Object.values(stored.entries)) {
+    const saveInfo = savesByGame.get(entry.gameHash)
+    merged.set(entry.gameHash, {
+      ...entry,
+      cloudSaveSlots: saveInfo?.slots,
+      cloudSaveUpdatedAt: saveInfo?.latestUpdatedAt,
+    })
+  }
+
+  // Also expose games that have cloud saves even if library-history.json hasn't recorded them yet
+  for (const [gameHash, saveInfo] of savesByGame.entries()) {
+    if (merged.has(gameHash)) continue
+    const systemId =
+      saveInfo.systemId && ALLOWED_SYSTEM_IDS.has(saveInfo.systemId) ? saveInfo.systemId : 'snes'
+    const title = sanitizeText(saveInfo.gameTitle, 140) ?? `Jeu (${gameHash.slice(0, 8)})`
+    merged.set(gameHash, {
+      gameHash,
+      title,
+      systemId,
+      fileName: `${title}.${systemId === 'dos' ? 'zip' : systemId}`,
+      sizeBytes: 0,
+      favorite: false,
+      addedAt: saveInfo.latestUpdatedAt,
+      lastPlayedAt: saveInfo.latestUpdatedAt,
+      playTimeSeconds: 0,
+      updatedAt: saveInfo.latestUpdatedAt,
+      cloudSaveSlots: saveInfo.slots,
+      cloudSaveUpdatedAt: saveInfo.latestUpdatedAt,
+    })
+  }
+
+  return sortEntries(Array.from(merged.values()))
+}
+
+export const upsertCloudLibraryEntries = async (
+  event: H3Event,
+  rawEntries: unknown,
+): Promise<CloudLibraryEntry[]> => {
+  if (!Array.isArray(rawEntries)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Liste de jeux invalide',
+    })
+  }
+  if (rawEntries.length > MAX_LIBRARY_ENTRIES) {
+    throw createError({
+      statusCode: 413,
+      statusMessage: `Trop de jeux envoyés (maximum ${MAX_LIBRARY_ENTRIES})`,
+    })
+  }
+
+  const stored = await readStoredLibrary(event)
+
+  for (const raw of rawEntries) {
+    const clean = sanitizeLibraryEntry(raw)
+    if (!clean) continue
+    stored.entries[clean.gameHash] = mergeEntry(stored.entries[clean.gameHash], clean)
+  }
+
+  // Enforce overall cap by keeping the most recently updated/played entries
+  const allClean = sortEntries(Object.values(stored.entries)).slice(0, MAX_LIBRARY_ENTRIES)
+  const bounded: Record<string, CloudLibraryEntry> = {}
+  for (const entry of allClean) {
+    bounded[entry.gameHash] = entry
+  }
+
+  await writeStoredLibrary(event, { version: 1, entries: bounded })
+  return listCloudLibrary(event)
+}
+
+export const deleteCloudLibraryEntry = async (
+  event: H3Event,
+  gameHash: string,
+): Promise<boolean> => {
+  const cleanHash = gameHash.trim().toLowerCase()
+  if (!GAME_HASH_PATTERN.test(cleanHash)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Empreinte de jeu invalide',
+    })
+  }
+
+  const stored = await readStoredLibrary(event)
+  if (!stored.entries[cleanHash]) {
+    return false
+  }
+
+  delete stored.entries[cleanHash]
+  await writeStoredLibrary(event, stored)
+  return true
+}

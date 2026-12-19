@@ -1,4 +1,6 @@
+import { detectSystemFromFileName } from '~/data/systems'
 import type {
+  CloudLibraryEntry,
   DosCustomShortcut,
   LibraryGame,
   StorageUsageEstimate,
@@ -6,6 +8,7 @@ import type {
 } from '~/types/emulator'
 import {
   deleteLibraryGame,
+  getLibraryGame,
   getStorageUsageEstimate,
   importRomFile,
   listLibraryGames,
@@ -17,11 +20,18 @@ export interface ImportBatchResult {
   errors: Array<{ fileName: string; message: string }>
 }
 
+export interface RelinkCloudGameResult {
+  game: LibraryGame
+  exactHashMatch: boolean
+}
+
 interface GameInfoApiResponse {
   found: boolean
   description: string
   thumbnailUrl?: string
 }
+
+const MAX_SYNC_COVER_LENGTH = 60_000
 
 const LEGACY_SYSTEM_BLURB_PATTERNS = [
   'mGBA avec gâchettes',
@@ -52,10 +62,98 @@ export const fetchGameInfoFromApi = async (
   return (await response.json()) as GameInfoApiResponse
 }
 
+const toCloudPayload = (game: LibraryGame): CloudLibraryEntry => ({
+  gameHash: game.gameHash,
+  title: game.title,
+  systemId: game.systemId,
+  fileName: game.fileName,
+  sizeBytes: game.sizeBytes,
+  description: game.description,
+  coverUrl:
+    game.coverUrl && game.coverUrl.length <= MAX_SYNC_COVER_LENGTH ? game.coverUrl : undefined,
+  fallbackCoverUrl:
+    game.fallbackCoverUrl && game.fallbackCoverUrl.length <= MAX_SYNC_COVER_LENGTH
+      ? game.fallbackCoverUrl
+      : undefined,
+  favorite: game.favorite,
+  addedAt: game.addedAt,
+  lastPlayedAt: game.lastPlayedAt,
+  playTimeSeconds: game.playTimeSeconds,
+  updatedAt: game.updatedAt ?? game.lastPlayedAt ?? game.addedAt,
+  dosExecutable: game.dosExecutable,
+  dosExecutables: game.dosExecutables,
+  dosAutoexec: game.dosAutoexec,
+  dosMountCdrom: game.dosMountCdrom,
+  dosShortcuts: game.dosShortcuts,
+})
+
+const mergeLocalAndCloudGames = (
+  localItems: LibraryGame[],
+  cloudItems: CloudLibraryEntry[],
+): LibraryGame[] => {
+  const cloudByHash = new Map<string, CloudLibraryEntry>()
+  for (const entry of cloudItems) {
+    cloudByHash.set(entry.gameHash, entry)
+  }
+
+  const merged: LibraryGame[] = []
+  const seenHashes = new Set<string>()
+
+  for (const local of localItems) {
+    seenHashes.add(local.gameHash)
+    const cloud = cloudByHash.get(local.gameHash)
+    merged.push({
+      ...local,
+      romAvailable: true,
+      cloudSaveSlots: cloud?.cloudSaveSlots,
+      cloudSaveUpdatedAt: cloud?.cloudSaveUpdatedAt,
+    })
+  }
+
+  for (const cloud of cloudItems) {
+    if (seenHashes.has(cloud.gameHash)) continue
+    merged.push({
+      id: cloud.gameHash,
+      gameHash: cloud.gameHash,
+      title: cloud.title,
+      description: cloud.description ?? '',
+      descriptionChecked: Boolean(cloud.description),
+      coverUrl: cloud.coverUrl,
+      fallbackCoverUrl: cloud.fallbackCoverUrl,
+      fileName: cloud.fileName,
+      systemId: cloud.systemId,
+      sizeBytes: cloud.sizeBytes,
+      addedAt: cloud.addedAt,
+      lastPlayedAt: cloud.lastPlayedAt,
+      updatedAt: cloud.updatedAt,
+      favorite: cloud.favorite,
+      storageBackend: 'cloud',
+      romAvailable: false,
+      cloudSaveSlots: cloud.cloudSaveSlots,
+      cloudSaveUpdatedAt: cloud.cloudSaveUpdatedAt,
+      playTimeSeconds: cloud.playTimeSeconds,
+      dosExecutable: cloud.dosExecutable,
+      dosExecutables: cloud.dosExecutables,
+      dosAutoexec: cloud.dosAutoexec,
+      dosMountCdrom: cloud.dosMountCdrom,
+      dosShortcuts: cloud.dosShortcuts,
+    })
+  }
+
+  return merged.sort((a, b) => {
+    const aTime = a.lastPlayedAt ?? a.cloudSaveUpdatedAt ?? a.addedAt
+    const bTime = b.lastPlayedAt ?? b.cloudSaveUpdatedAt ?? b.addedAt
+    return bTime.localeCompare(aTime)
+  })
+}
+
 export const useLibrary = () => {
   const games = useState<LibraryGame[]>('library-games', () => [])
+  const localGames = useState<LibraryGame[]>('library-local-games', () => [])
+  const cloudHistory = useState<CloudLibraryEntry[]>('library-cloud-history', () => [])
   const isLoading = useState<boolean>('library-loading', () => false)
   const isImporting = useState<boolean>('library-importing', () => false)
+  const isSyncingHistory = useState<boolean>('library-syncing-history', () => false)
   const storageInfo = useState<StorageUsageEstimate>('library-storage', () => ({
     usageBytes: 0,
     quotaBytes: 0,
@@ -63,20 +161,53 @@ export const useLibrary = () => {
     persisted: false,
   }))
 
+  const cloudAuthenticated = useState<boolean>('cloud-auth-authenticated', () => false)
+
+  const rebuildMergedGames = () => {
+    games.value = mergeLocalAndCloudGames(localGames.value, cloudHistory.value)
+  }
+
+  const pushMetadataToCloud = async (items: LibraryGame[]): Promise<void> => {
+    if (import.meta.server || !cloudAuthenticated.value || items.length === 0) return
+    try {
+      const response = await fetch('/api/library', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ games: items.map(toCloudPayload) }),
+      })
+      if (response.ok) {
+        const data = (await response.json()) as { games?: CloudLibraryEntry[] }
+        if (Array.isArray(data.games)) {
+          cloudHistory.value = data.games
+          rebuildMergedGames()
+        }
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }
+
   const enrichSingleGame = async (game: LibraryGame): Promise<void> => {
     try {
       const info = await fetchGameInfoFromApi(game.title, game.systemId)
+      const latest = await getLibraryGame(game.gameHash)
+      if (!latest || (latest.descriptionChecked && !isLegacySystemBlurb(latest.description))) {
+        return
+      }
       const nextDescription = info.found
         ? info.description
-        : isLegacySystemBlurb(game.description)
+        : isLegacySystemBlurb(latest.description)
           ? ''
-          : (game.description ?? '')
+          : (latest.description ?? '')
 
-      await updateLibraryGame(game.gameHash, {
+      const updated = await updateLibraryGame(game.gameHash, {
         description: nextDescription,
         descriptionChecked: true,
-        fallbackCoverUrl: info.thumbnailUrl ?? game.fallbackCoverUrl,
+        fallbackCoverUrl: info.thumbnailUrl ?? latest.fallbackCoverUrl,
       })
+      if (updated && cloudAuthenticated.value) {
+        void pushMetadataToCloud([updated])
+      }
     } catch {
       if (isLegacySystemBlurb(game.description)) {
         await updateLibraryGame(game.gameHash, { description: '' }).catch(() => undefined)
@@ -89,8 +220,9 @@ export const useLibrary = () => {
     isLoading.value = true
     try {
       const [items, estimate] = await Promise.all([listLibraryGames(), getStorageUsageEstimate()])
-      games.value = items
+      localGames.value = items
       storageInfo.value = estimate
+      rebuildMergedGames()
 
       // Clean legacy emulator blurbs and lazily enrich missing real game descriptions
       const needsEnrichment = items.filter(
@@ -101,12 +233,84 @@ export const useLibrary = () => {
 
       if (needsEnrichment.length > 0) {
         void Promise.all(needsEnrichment.map((game) => enrichSingleGame(game))).then(async () => {
-          games.value = await listLibraryGames()
+          localGames.value = await listLibraryGames()
+          rebuildMergedGames()
         })
       }
     } finally {
       isLoading.value = false
     }
+  }
+
+  const syncCloudLibrary = async () => {
+    if (import.meta.server || !cloudAuthenticated.value) {
+      cloudHistory.value = []
+      rebuildMergedGames()
+      return
+    }
+
+    isSyncingHistory.value = true
+    try {
+      const response = await fetch('/api/library', { cache: 'no-store' })
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 503) {
+          cloudHistory.value = []
+          rebuildMergedGames()
+        }
+        return
+      }
+
+      const data = (await response.json()) as { games?: CloudLibraryEntry[] }
+      const remoteEntries = Array.isArray(data.games) ? data.games : []
+
+      // Apply newer cloud metadata to locally cached games without touching ROM binaries
+      const localMap = new Map(localGames.value.map((g) => [g.gameHash, g]))
+      let localUpdated = false
+      for (const remote of remoteEntries) {
+        const local = localMap.get(remote.gameHash)
+        if (!local) continue
+        const remoteUpdated = Date.parse(remote.updatedAt) || 0
+        const localUpdatedMs =
+          Date.parse(local.updatedAt ?? local.lastPlayedAt ?? local.addedAt) || 0
+        if (remoteUpdated > localUpdatedMs) {
+          await updateLibraryGame(local.gameHash, {
+            title: remote.title,
+            description: remote.description ?? local.description,
+            coverUrl: remote.coverUrl ?? local.coverUrl,
+            fallbackCoverUrl: remote.fallbackCoverUrl ?? local.fallbackCoverUrl,
+            favorite: remote.favorite,
+            lastPlayedAt: remote.lastPlayedAt ?? local.lastPlayedAt,
+            playTimeSeconds: Math.max(local.playTimeSeconds, remote.playTimeSeconds),
+            dosExecutable: remote.dosExecutable ?? local.dosExecutable,
+            dosAutoexec: remote.dosAutoexec ?? local.dosAutoexec,
+            dosMountCdrom: remote.dosMountCdrom ?? local.dosMountCdrom,
+            dosShortcuts: remote.dosShortcuts ?? local.dosShortcuts,
+          })
+          localUpdated = true
+        }
+      }
+
+      if (localUpdated) {
+        localGames.value = await listLibraryGames()
+      }
+
+      cloudHistory.value = remoteEntries
+      rebuildMergedGames()
+
+      // Push any local metadata entries back up so all devices see them
+      if (localGames.value.length > 0) {
+        await pushMetadataToCloud(localGames.value)
+      }
+    } catch {
+      // Keep local library intact when offline
+    } finally {
+      isSyncingHistory.value = false
+    }
+  }
+
+  const clearCloudHistory = () => {
+    cloudHistory.value = []
+    rebuildMergedGames()
   }
 
   const importFiles = async (
@@ -130,7 +334,57 @@ export const useLibrary = () => {
         }
       }
       await refreshLibrary()
+      if (imported.length > 0 && cloudAuthenticated.value) {
+        void pushMetadataToCloud(imported)
+      }
       return { imported, errors }
+    } finally {
+      isImporting.value = false
+    }
+  }
+
+  const relinkCloudGame = async (
+    targetGame: LibraryGame,
+    file: File,
+  ): Promise<RelinkCloudGameResult> => {
+    isImporting.value = true
+    try {
+      const lower = file.name.trim().toLowerCase()
+      const forcedSystemId: SystemId | undefined =
+        targetGame.systemId === 'dos' || targetGame.systemId === 'arcade'
+          ? targetGame.systemId
+          : detectSystemFromFileName(file.name) || lower.endsWith('.zip')
+            ? undefined
+            : targetGame.systemId
+
+      let imported = await importRomFile(file, forcedSystemId)
+      const exactHashMatch = imported.gameHash === targetGame.gameHash
+
+      if (exactHashMatch) {
+        const merged = await updateLibraryGame(imported.gameHash, {
+          title: targetGame.title,
+          description: targetGame.description ?? '',
+          descriptionChecked: Boolean(targetGame.description),
+          coverUrl: targetGame.coverUrl ?? '',
+          fallbackCoverUrl: targetGame.fallbackCoverUrl ?? '',
+          favorite: targetGame.favorite,
+          lastPlayedAt: targetGame.lastPlayedAt,
+          playTimeSeconds: Math.max(imported.playTimeSeconds, targetGame.playTimeSeconds),
+          dosExecutable: targetGame.dosExecutable ?? imported.dosExecutable,
+          dosAutoexec: targetGame.dosAutoexec ?? imported.dosAutoexec,
+          dosMountCdrom: targetGame.dosMountCdrom ?? imported.dosMountCdrom,
+          dosShortcuts: targetGame.dosShortcuts ?? imported.dosShortcuts,
+        })
+        if (merged) {
+          imported = merged
+        }
+      }
+
+      await refreshLibrary()
+      if (cloudAuthenticated.value) {
+        void pushMetadataToCloud([imported])
+      }
+      return { game: imported, exactHashMatch }
     } finally {
       isImporting.value = false
     }
@@ -139,13 +393,40 @@ export const useLibrary = () => {
   const toggleFavorite = async (gameHash: string) => {
     const current = games.value.find((game) => game.gameHash === gameHash)
     if (!current) return
-    await updateLibraryGame(gameHash, { favorite: !current.favorite })
+
+    if (current.romAvailable === false) {
+      const updatedCloud: LibraryGame = {
+        ...current,
+        favorite: !current.favorite,
+        updatedAt: new Date().toISOString(),
+      }
+      cloudHistory.value = cloudHistory.value.map((entry) =>
+        entry.gameHash === gameHash
+          ? {
+              ...entry,
+              favorite: updatedCloud.favorite,
+              updatedAt: updatedCloud.updatedAt ?? entry.updatedAt,
+            }
+          : entry,
+      )
+      rebuildMergedGames()
+      await pushMetadataToCloud([updatedCloud])
+      return
+    }
+
+    const updated = await updateLibraryGame(gameHash, { favorite: !current.favorite })
     await refreshLibrary()
+    if (updated) {
+      void pushMetadataToCloud([updated])
+    }
   }
 
   const renameGame = async (gameHash: string, newTitle: string) => {
-    await updateLibraryGame(gameHash, { title: newTitle })
+    const updated = await updateLibraryGame(gameHash, { title: newTitle })
     await refreshLibrary()
+    if (updated) {
+      void pushMetadataToCloud([updated])
+    }
   }
 
   const updateGameDetails = async (
@@ -159,11 +440,31 @@ export const useLibrary = () => {
       dosMountCdrom?: boolean
     },
   ) => {
-    await updateLibraryGame(gameHash, {
+    const current = games.value.find((game) => game.gameHash === gameHash)
+    if (current?.romAvailable === false) {
+      const now = new Date().toISOString()
+      const updatedCloud: LibraryGame = {
+        ...current,
+        ...details,
+        coverUrl: details.coverUrl.trim() || undefined,
+        updatedAt: now,
+      }
+      cloudHistory.value = cloudHistory.value.map((entry) =>
+        entry.gameHash === gameHash ? { ...entry, ...toCloudPayload(updatedCloud) } : entry,
+      )
+      rebuildMergedGames()
+      await pushMetadataToCloud([updatedCloud])
+      return
+    }
+
+    const updated = await updateLibraryGame(gameHash, {
       ...details,
       descriptionChecked: true,
     })
     await refreshLibrary()
+    if (updated) {
+      void pushMetadataToCloud([updated])
+    }
   }
 
   const updateDosConfig = async (
@@ -177,30 +478,59 @@ export const useLibrary = () => {
   ) => {
     const updated = await updateLibraryGame(gameHash, patch)
     await refreshLibrary()
+    if (updated) {
+      void pushMetadataToCloud([updated])
+    }
     return updated
   }
 
   const touchLastPlayed = async (gameHash: string, addSeconds = 0) => {
-    const current = games.value.find((game) => game.gameHash === gameHash)
-    await updateLibraryGame(gameHash, {
+    const current = localGames.value.find((game) => game.gameHash === gameHash)
+    const updated = await updateLibraryGame(gameHash, {
       lastPlayedAt: new Date().toISOString(),
       playTimeSeconds: (current?.playTimeSeconds ?? 0) + Math.max(0, Math.round(addSeconds)),
     })
     await refreshLibrary()
+    if (updated) {
+      void pushMetadataToCloud([updated])
+    }
   }
 
-  const removeGame = async (gameHash: string, alsoDeleteLocalSaves = false) => {
-    await deleteLibraryGame(gameHash, alsoDeleteLocalSaves)
+  const removeGame = async (
+    gameHash: string,
+    alsoDeleteLocalSaves = false,
+    removeFromCloudHistory = false,
+  ) => {
+    const current = games.value.find((game) => game.gameHash === gameHash)
+    const isCloudOnly = current?.romAvailable === false
+
+    if (!isCloudOnly) {
+      await deleteLibraryGame(gameHash, alsoDeleteLocalSaves)
+    }
+
+    if ((isCloudOnly || removeFromCloudHistory) && cloudAuthenticated.value) {
+      await fetch(`/api/library/${encodeURIComponent(gameHash)}`, {
+        method: 'DELETE',
+      }).catch(() => undefined)
+      cloudHistory.value = cloudHistory.value.filter((entry) => entry.gameHash !== gameHash)
+    }
+
     await refreshLibrary()
   }
 
   return {
     games,
+    localGames,
+    cloudHistory,
     isLoading,
     isImporting,
+    isSyncingHistory,
     storageInfo,
     refreshLibrary,
+    syncCloudLibrary,
+    clearCloudHistory,
     importFiles,
+    relinkCloudGame,
     toggleFavorite,
     renameGame,
     updateGameDetails,

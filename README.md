@@ -8,10 +8,11 @@
 
 ## ✨ Key Features
 
-- 📦 **100% BYOR & On-Device Library (OPFS + IndexedDB)**: Your ROMs never leave your device. Import once from phone or PC — files are cached locally in the browser's Origin Private File System (with IndexedDB fallback), fingerprinted via SHA-256 (`gameHash`), and displayed as boxart tiles with auto-resolved covers/descriptions and inline card editing.
+- 📺 **Retro CRT TV Lounge & Console Shelf**: Browse by console channel (`AV-0` All, `CH-01`–`CH-14` consoles, `ARC` Arcade/Neo Geo, `VGA` MS-DOS) with custom hardware-colored SVG icons, horizontal scroll shelf with arrows & edge fades, dynamic per-console living-room ambient lighting, a vintage CRT TV stage (channel zapper, scanline toggle, direct drag-and-drop), and adaptive borderless mobile framing.
+- 📦 **100% BYOR & On-Device Library (OPFS + IndexedDB)**: Your ROMs and optional local BIOS files never leave your device. Import once from phone or PC — files are cached locally in the browser's Origin Private File System (with IndexedDB fallback), fingerprinted via SHA-256 (`gameHash`), and displayed as boxart tiles with auto-resolved covers/descriptions and inline card editing.
 - ❓ **Built-in Help, Controls & FAQ**: Accessible from the hub header, compact icon footer, and player top bar, including AZERTY/QWERTY keyboard mappings, touch/Bluetooth usage, and BYOR FAQ.
-- 🎮 **Multi-Engine Browser Emulation**:
-  - **Consoles (`Nostalgist.js` / Libretro WASM)**: Game Boy (`gambatte`), Game Boy Color (`gambatte`), Game Boy Advance (`mgba`), Super Nintendo (`snes9x`), NES (`fceumm`), Mega Drive, Master System, and Game Gear (`genesis_plus_gx`) — including auto-extraction of zipped console ROMs.
+- 🎮 **Multi-Engine Browser Emulation (16 Systems)**:
+  - **Consoles & Arcade (`Nostalgist.js` / Libretro WASM)**: Game Boy & GBC (`gambatte`), GBA (`mgba`), SNES (`snes9x`), NES (`fceumm`), Mega Drive / Master System / Game Gear (`genesis_plus_gx`), Sega 32X (`picodrive`), **PlayStation 1 (`pcsx_rearmed` + optional local OPFS BIOS + 10-button `✕ ○ □ △ L1/L2/R1/R2` touch pad)**, PC Engine (`mednafen_pce_fast`), Neo Geo Pocket (`mednafen_ngp`), WonderSwan (`mednafen_wswan`), Atari Lynx (`handy`), and Arcade / Neo Geo (`fbneo`) — including auto-extraction of zipped console ROMs.
   - **MS-DOS (`js-dos` v8 + `fflate`)**: Load `.jsdos` bundles **or raw MS-DOS `.zip` archives** directly (automatic executable ranking, in-browser `.jsdos` bundling, live executable switcher, optional CD-ROM `D:` mount, DOS prompt mode `C:\>`, custom `[autoexec]` for installer archives, relative mobile touch trackpad with drag/2-finger right click, and per-game custom touch shortcuts).
 - 📱 **Smartphone-First Controls & Bluetooth Gamepad Support**:
   - **Portrait handheld dock** (game viewport on top with zero overlap, draggable multi-touch D-pad with diagonals, adaptive face/shoulder buttons per console, haptic feedback, quick save/load & ×2 fast-forward).
@@ -19,12 +20,12 @@
   - **Gamepad API auto-detection**: Touch controls automatically hide when a Bluetooth/USB controller is connected.
 - 💾 **Lightweight Local & Password-Protected Cloud Saves**:
   - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, and 1-click export/import.
-  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, and `409` conflict detection.
+  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`) and lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes) between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, `409` conflict detection, and 1-click local ROM relinking on new devices.
 - 🧱 **Shared Platform Stack**: Extends `@nlabrazi/nuxt-layer` (Umami analytics & `GET /api/health`), `@nlabrazi/config-biome`, `@nlabrazi/config-vitest` (70% line coverage threshold), `@nlabrazi/config-playwright`, multi-stage non-root Docker build published to GHCR via Jenkins (`nabster-ci`), and Renovate.
 
 ---
 
-## 🧩 Supported Systems (Milestone 1)
+## 🧩 Supported Systems (16 Systems)
 
 | System | Extensions | Engine / Core |
 | :--- | :--- | :--- |
@@ -36,6 +37,13 @@
 | **Mega Drive / Genesis** | `.md`, `.gen`, `.smd` | Libretro `genesis_plus_gx` |
 | **Master System** | `.sms` | Libretro `genesis_plus_gx` |
 | **Game Gear** | `.gg` | Libretro `genesis_plus_gx` |
+| **Sega 32X** | `.32x` | Libretro `picodrive` |
+| **PlayStation 1** | `.chd`, `.pbp`, `.iso`, `.bin`, `.img` | Libretro `pcsx_rearmed` (+ optional local OPFS BIOS) |
+| **PC Engine / TG-16** | `.pce`, `.sgx` | Libretro `mednafen_pce_fast` |
+| **Neo Geo Pocket / Color** | `.ngp`, `.ngc` | Libretro `mednafen_ngp` |
+| **WonderSwan / Color** | `.ws`, `.wsc` | Libretro `mednafen_wswan` |
+| **Atari Lynx** | `.lnx` | Libretro `handy` (+ optional local OPFS BIOS) |
+| **Arcade / Neo Geo** | `.zip` | Libretro `fbneo` (+ optional local OPFS BIOS) |
 | **MS-DOS** | `.jsdos`, `.zip` | `js-dos` v8 (+ dynamic `.zip` bundler) |
 
 ---
@@ -43,8 +51,8 @@
 ## 🚀 Roadmap (Next Milestones)
 
 - Stronger game tiles & unified community metadata source (**ScreenScraper** by ROM hash for FR boxarts/synopses or **IGDB** via `.env` API keys — cover, synopsis, genre, release year)
-- PlayStation 1 (`pcsx_rearmed`) with local OPFS BIOS import (`.chd` / `.pbp` / `.bin`)
 - Experimental lightweight Windows 95 / pre-XP PC support (`.img` / `.vhd` in OPFS + `COOP`/`COEP`) and `ScummVM`
+- Optional Authentik OIDC auth replacing the `.env` password for multi-user cloud history & saves
 
 ---
 

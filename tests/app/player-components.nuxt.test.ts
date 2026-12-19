@@ -70,6 +70,34 @@ describe('VirtualGamepad', () => {
 
     wrapper.unmount()
   })
+
+  it('renders PlayStation 1 layout with L1/L2/R1/R2 and symbol face buttons', async () => {
+    const wrapper = await mountSuspended(VirtualGamepad, {
+      props: {
+        layout: 'ps1-10',
+        mode: 'portrait',
+      },
+    })
+
+    expect(wrapper.find('button[aria-label="Gâchette L1"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Gâchette L2"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Gâchette R1"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Gâchette R2"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Bouton △"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Bouton □"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Bouton ○"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Bouton ✕"]').exists()).toBe(true)
+
+    const l2Btn = wrapper.find('button[aria-label="Gâchette L2"]')
+    await l2Btn.trigger('pointerdown', { pointerId: 3 })
+    await l2Btn.trigger('pointerup', { pointerId: 3 })
+    expect(wrapper.emitted('buttonChange')).toEqual([
+      ['l2', true],
+      ['l2', false],
+    ])
+
+    wrapper.unmount()
+  })
 })
 
 describe('DosVirtualControls', () => {
