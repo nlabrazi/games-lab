@@ -7,17 +7,47 @@ export type SystemId =
   | 'megadrive'
   | 'mastersystem'
   | 'gamegear'
+  | 'sega32x'
+  | 'ps1'
+  | 'pce'
+  | 'ngp'
+  | 'wswan'
+  | 'lynx'
+  | 'arcade'
   | 'dos'
 
 export type ChannelId = 'all' | SystemId
 
 export type EngineKind = 'libretro' | 'jsdos'
 
-export type GamepadLayout = 'handheld-2' | 'handheld-4' | 'snes-6' | 'nes-2' | 'sega-6' | 'dos'
+export type GamepadLayout =
+  | 'handheld-2'
+  | 'handheld-4'
+  | 'snes-6'
+  | 'nes-2'
+  | 'sega-6'
+  | 'ps1-10'
+  | 'dos'
 
 export type SaveSlotId = 'sram' | 'autosave' | 'slot-1' | 'slot-2' | 'slot-3' | 'dos'
 
 export type SaveEncoding = 'gzip' | 'raw'
+
+export interface BiosSpec {
+  label: string
+  accept: string
+  examples: readonly string[]
+  hint: string
+}
+
+export interface LocalBiosRecord {
+  id: string
+  systemId: SystemId
+  fileName: string
+  sizeBytes: number
+  addedAt: string
+  storageBackend: 'opfs' | 'idb'
+}
 
 export interface ChannelTheme {
   id: ChannelId
@@ -42,6 +72,7 @@ export interface SystemDefinition extends ChannelTheme {
   sramType?: 'srm' | 'sav'
   supportsSaveStates: boolean
   libretroThumbnailDir?: string
+  biosSpec?: BiosSpec
 }
 
 export interface DosCustomShortcut {

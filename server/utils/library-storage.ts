@@ -17,6 +17,13 @@ const ALLOWED_SYSTEM_IDS = new Set([
   'megadrive',
   'mastersystem',
   'gamegear',
+  'sega32x',
+  'ps1',
+  'pce',
+  'ngp',
+  'wswan',
+  'lynx',
+  'arcade',
   'dos',
 ])
 

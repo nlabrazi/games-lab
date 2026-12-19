@@ -12,6 +12,13 @@ const SYSTEM_KEYWORDS: Record<string, string> = {
   megadrive: 'Mega Drive',
   mastersystem: 'Master System',
   gamegear: 'Game Gear',
+  sega32x: 'Sega 32X',
+  ps1: 'PlayStation',
+  pce: 'PC Engine',
+  ngp: 'Neo Geo Pocket',
+  wswan: 'WonderSwan',
+  lynx: 'Atari Lynx',
+  arcade: 'Arcade',
   dos: 'MS-DOS',
 }
 

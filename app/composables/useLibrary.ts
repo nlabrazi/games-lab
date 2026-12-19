@@ -351,8 +351,8 @@ export const useLibrary = () => {
     try {
       const lower = file.name.trim().toLowerCase()
       const forcedSystemId: SystemId | undefined =
-        targetGame.systemId === 'dos'
-          ? 'dos'
+        targetGame.systemId === 'dos' || targetGame.systemId === 'arcade'
+          ? targetGame.systemId
           : detectSystemFromFileName(file.name) || lower.endsWith('.zip')
             ? undefined
             : targetGame.systemId
