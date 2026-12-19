@@ -57,7 +57,26 @@ let autoSaveInterval: ReturnType<typeof setInterval> | null = null
 let sessionStartedAt = 0
 let orientationQuery: MediaQueryList | null = null
 
-const { touchLastPlayed, updateDosConfig } = useLibrary()
+const { touchLastPlayed, updateDosConfig, importFiles } = useLibrary()
+const missingRomInputRef = ref<HTMLInputElement | null>(null)
+
+const handleLoadMissingRom = async (event: Event) => {
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || !input.files?.length) return
+  const files = Array.from(input.files)
+  input.value = ''
+  const result = await importFiles(files)
+  const imported = result.imported[0]
+  if (imported) {
+    if (imported.gameHash === gameHash.value) {
+      window.location.reload()
+    } else {
+      await navigateTo(`/play/${imported.gameHash}`)
+    }
+  } else if (result.errors[0]) {
+    loadError.value = result.errors[0].message
+  }
+}
 const {
   configured: cloudConfigured,
   authenticated: cloudAuthenticated,
@@ -657,13 +676,28 @@ onBeforeUnmount(async () => {
             >
               {{ errorMessage || statusMessage }}
             </p>
-            <NuxtLink
-              v-if="errorMessage"
-              to="/"
-              class="retro-btn-primary mt-5 text-sm no-underline"
-            >
-              ← Retourner au hub
-            </NuxtLink>
+            <div v-if="errorMessage" class="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <input
+                ref="missingRomInputRef"
+                type="file"
+                class="sr-only"
+                aria-label="Charger la ROM locale"
+                @change="handleLoadMissingRom"
+              />
+              <button
+                type="button"
+                class="retro-btn-primary text-sm"
+                @click="missingRomInputRef?.click()"
+              >
+                📂 Charger la ROM locale
+              </button>
+              <NuxtLink
+                to="/"
+                class="retro-btn-secondary text-sm no-underline"
+              >
+                ← Retourner au hub
+              </NuxtLink>
+            </div>
           </div>
         </div>
 
