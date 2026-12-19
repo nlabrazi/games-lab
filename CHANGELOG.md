@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Retro CRT TV Lounge & Console Channels**:
+  - Interactive console channel shelf (`AV-0` Multi-Consoles, `CH-01`..`CH-08` consoles, `VGA` MS-DOS) with custom vector console silhouettes, single-row horizontal scroll with edge fade affordances, and full keyboard arrow navigation
+  - Vintage CRT television stage (`RetroTvStage`) with dynamic per-console living-room ambient lighting (`in oklab`), channel zapper (`CH ▲/▼`), scanline toggle, brief channel-zap transition (respecting `prefers-reduced-motion`), and direct drag-and-drop onto the TV screen
+  - Lightweight Cloud Library History sync (`/api/library`, `GET`/`PUT`/`DELETE`, fail-closed behind `NUXT_SYNC_PASSWORD`, enriched from `/api/saves`) — still zero ROM hosted on the server, while keeping game metadata, favorites, covers, DOS settings, and history across devices with 1-click local ROM relinking when launching a cloud-history game on a new device
+
+## [v1.0.0] - 2026-12-19
+
+### Added
+
 - **Games Lab V2 (BYOR Retro Hub)** :
   - Multi-system BYOR (Bring Your Own ROM / Archive) library persisted locally on-device via OPFS (with IndexedDB fallback) and deterministic ROM fingerprinting (`gameHash`) — zero ROM hosted on the server
   - Libretro WASM console emulation via `nostalgist` supporting GB, GBC, GBA, SNES, NES, Mega Drive, Master System, and Game Gear

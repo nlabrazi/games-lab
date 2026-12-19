@@ -1,14 +1,23 @@
 import { expect, test } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
 
-test.describe('Games Lab V2 — BYOR Hub & Security', () => {
-  test('imports local ROMs, persists library across reload, filters, and opens player route', async ({
+test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
+  test('switches CRT console channels, imports local ROMs, persists across reload, and opens player route', async ({
     page,
   }) => {
     await page.goto('/', { waitUntil: 'networkidle' })
 
     await expect(page.getByRole('heading', { name: 'Games Lab' })).toBeVisible()
     await expect(page.getByText('Charge tes propres jeux (BYOR)')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Se connecter/ })).toBeVisible()
+
+    // Zap CRT TV to Super Nintendo channel and verify ambient TV readout
+    await page.getByRole('tab', { name: /SNES/ }).click()
+    await expect(page.getByRole('heading', { name: 'Super Nintendo', exact: true })).toBeVisible()
+    await expect(page.getByText('Prêt pour Super Nintendo')).toBeVisible()
+
+    // Zap back to AV-0 Tous
+    await page.getByRole('tab', { name: /Tous/ }).click()
 
     const fileInput = page.getByLabel('Sélectionner des fichiers de jeux')
     await fileInput.setInputFiles([
@@ -27,7 +36,7 @@ test.describe('Games Lab V2 — BYOR Hub & Security', () => {
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
 
-    // Filter by GBA system
+    // Filter by GBA system channel
     await page.getByRole('tab', { name: /GBA/ }).click()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toHaveCount(0)
@@ -102,7 +111,9 @@ test.describe('Games Lab V2 — BYOR Hub & Security', () => {
     await expect(page.getByLabel("Choisir l'exécutable MS-DOS")).toHaveValue('DOOM/DOOM.EXE')
   })
 
-  test('blocks unauthenticated access to /api/saves endpoints', async ({ request }) => {
+  test('blocks unauthenticated access to /api/saves and /api/library endpoints', async ({
+    request,
+  }) => {
     const res = await request.get('/api/saves')
     expect([401, 503]).toContain(res.status())
 
@@ -110,5 +121,13 @@ test.describe('Games Lab V2 — BYOR Hub & Security', () => {
       data: Buffer.from('unauthorized-payload'),
     })
     expect([401, 503]).toContain(putRes.status())
+
+    const libGet = await request.get('/api/library')
+    expect([401, 503]).toContain(libGet.status())
+
+    const libPut = await request.put('/api/library', {
+      data: { games: [] },
+    })
+    expect([401, 503]).toContain(libPut.status())
   })
 })

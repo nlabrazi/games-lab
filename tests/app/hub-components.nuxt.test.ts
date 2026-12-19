@@ -2,12 +2,13 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppFooter from '../../app/components/AppFooter.vue'
 import CloudSyncDialog from '../../app/components/CloudSyncDialog.vue'
-import DropImportZone from '../../app/components/DropImportZone.vue'
+import ConsoleShelf from '../../app/components/ConsoleShelf.vue'
 import EditGameDialog from '../../app/components/EditGameDialog.vue'
 import HelpFaqDialog from '../../app/components/HelpFaqDialog.vue'
 import LibraryGameCard from '../../app/components/LibraryGameCard.vue'
+import RetroTvStage from '../../app/components/RetroTvStage.vue'
 import StorageMeter from '../../app/components/StorageMeter.vue'
-import SystemFilterBar from '../../app/components/SystemFilterBar.vue'
+import { getChannelTheme } from '../../app/data/systems'
 import type { LibraryGame } from '../../app/types/emulator'
 
 const sampleGames: LibraryGame[] = [
@@ -22,6 +23,8 @@ const sampleGames: LibraryGame[] = [
     lastPlayedAt: '2026-12-18T12:00:00.000Z',
     favorite: true,
     storageBackend: 'opfs',
+    romAvailable: true,
+    cloudSaveSlots: ['sram'],
     playTimeSeconds: 600,
   },
   {
@@ -34,61 +37,89 @@ const sampleGames: LibraryGame[] = [
     addedAt: '2026-12-18T11:00:00.000Z',
     lastPlayedAt: null,
     favorite: false,
-    storageBackend: 'idb',
+    storageBackend: 'cloud',
+    romAvailable: false,
+    cloudSaveSlots: ['sram', 'slot-1'],
     playTimeSeconds: 0,
   },
 ]
 
-describe('DropImportZone', () => {
-  it('renders supported systems and emits selected files with optional forced system', async () => {
-    const wrapper = await mountSuspended(DropImportZone)
+describe('ConsoleShelf', () => {
+  it('renders all console channels with counts and supports click and keyboard navigation', async () => {
+    const wrapper = await mountSuspended(ConsoleShelf, {
+      props: {
+        games: sampleGames,
+        channel: 'all',
+      },
+    })
+
+    const tabs = wrapper.findAll('button[role="tab"]')
+    expect(tabs.length).toBe(10)
+    expect(wrapper.text()).toContain('AV-0')
+    expect(wrapper.text()).toContain('CH-04')
     expect(wrapper.text()).toContain('SNES')
-    expect(wrapper.text()).toContain('GBA')
-    expect(wrapper.text()).toContain('DOS')
+    expect(wrapper.text()).toContain('VGA')
 
-    await wrapper.find('select').setValue('gba')
-    const input = wrapper.find('input[type="file"]').element as HTMLInputElement
-    const file = new File([new Uint8Array([1, 2, 3])], 'mystery.bin')
-    Object.defineProperty(input, 'files', { value: [file], configurable: true })
-    await wrapper.find('input[type="file"]').trigger('change')
+    // Click GBA tab (index 3: all, gb, gbc, gba)
+    await tabs[3]?.trigger('click')
+    expect(wrapper.emitted('update:channel')?.[0]).toEqual(['gba'])
 
-    const emitted = wrapper.emitted('importFiles')
-    expect(emitted).toBeTruthy()
-    expect(emitted?.[0]?.[0]).toHaveLength(1)
-    expect(emitted?.[0]?.[1]).toBe('gba')
+    // Keyboard ArrowRight from index 0 -> gb
+    await tabs[0]?.trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.emitted('update:channel')?.[1]).toEqual(['gb'])
+
+    // Keyboard End -> dos
+    await tabs[0]?.trigger('keydown', { key: 'End' })
+    expect(wrapper.emitted('update:channel')?.[2]).toEqual(['dos'])
 
     wrapper.unmount()
   })
 })
 
-describe('SystemFilterBar', () => {
-  it('displays system counts, switches filters, and updates search query', async () => {
-    const wrapper = await mountSuspended(SystemFilterBar, {
+describe('RetroTvStage', () => {
+  it('displays console channel OSD, toggles CRT scanlines, zaps channels, and updates search', async () => {
+    const wrapper = await mountSuspended(RetroTvStage, {
       props: {
-        games: sampleGames,
-        filter: 'all',
-        search: '',
+        theme: getChannelTheme('snes'),
+        authenticated: true,
+        totalChannelGames: 2,
+        favoriteCount: 1,
+        onlyFavorites: false,
+        searchQuery: '',
+      },
+      slots: {
+        default: '<p>Contenu TV test</p>',
       },
     })
 
-    expect(wrapper.text()).toContain('Tous (2)')
+    expect(wrapper.text()).toContain('CH-04')
+    expect(wrapper.text()).toContain('Super Nintendo')
+    expect(wrapper.text()).toContain('Contenu TV test')
     expect(wrapper.text()).toContain('Favoris (1)')
-    expect(wrapper.text()).toContain('SNES')
-    expect(wrapper.text()).toContain('GBA')
 
-    const buttons = wrapper.findAll('button[role="tab"]')
-    await buttons[2]?.trigger('click')
-    expect(wrapper.emitted('update:filter')?.[0]).toEqual(['gba'])
+    // Channel zapper buttons
+    await wrapper.find('button[aria-label="Chaîne précédente"]').trigger('click')
+    expect(wrapper.emitted('prevChannel')).toHaveLength(1)
 
+    await wrapper.find('button[aria-label="Chaîne suivante"]').trigger('click')
+    expect(wrapper.emitted('nextChannel')).toHaveLength(1)
+
+    // Toggle CRT scanlines
+    const crtBtn = wrapper.find('button[aria-label="Basculer l\'effet CRT"]')
+    expect(crtBtn.attributes('aria-pressed')).toBe('true')
+    await crtBtn.trigger('click')
+    expect(crtBtn.attributes('aria-pressed')).toBe('false')
+
+    // Search & favorites
     await wrapper.find('input[type="search"]').setValue('Metroid')
-    expect(wrapper.emitted('update:search')?.[0]).toEqual(['Metroid'])
+    expect(wrapper.emitted('update:searchQuery')?.[0]).toEqual(['Metroid'])
 
     wrapper.unmount()
   })
 })
 
 describe('LibraryGameCard', () => {
-  it('renders cover boxart fallback, description, favorite toggle, edit trigger, and delete confirmation', async () => {
+  it('renders local ROM tile with cloud save badge, favorite toggle, edit trigger, and delete confirmation', async () => {
     const firstGame = sampleGames[0]
     expect(firstGame).toBeDefined()
     if (!firstGame) return
@@ -105,6 +136,7 @@ describe('LibraryGameCard', () => {
     expect(wrapper.text()).toContain('Super Metroid')
     expect(wrapper.text()).toContain('Exploration spatiale culte sur SNES.')
     expect(wrapper.text()).toContain('SNES')
+    expect(wrapper.text()).toContain('1 save')
     expect(wrapper.find('img').attributes('src')).toContain('thumbnails.libretro.com')
 
     await wrapper.find('button[aria-label="Retirer des favoris"]').trigger('click')
@@ -117,7 +149,34 @@ describe('LibraryGameCard', () => {
     expect(wrapper.text()).toContain('Retirer ce jeu')
     const romAndSavesBtn = wrapper.findAll('button').find((b) => b.text().includes('ROM + saves'))
     await romAndSavesBtn?.trigger('click')
-    expect(wrapper.emitted('remove')?.[0]).toEqual([firstGame.gameHash, true])
+    expect(wrapper.emitted('remove')?.[0]).toEqual([firstGame.gameHash, true, false])
+
+    wrapper.unmount()
+  })
+
+  it('renders cloud-only history tile and emits requestRom on click and cloud removal on delete', async () => {
+    const cloudGame = sampleGames[1]
+    expect(cloudGame).toBeDefined()
+    if (!cloudGame) return
+
+    const wrapper = await mountSuspended(LibraryGameCard, {
+      props: {
+        game: cloudGame,
+      },
+    })
+
+    expect(wrapper.text()).toContain('ROM à charger')
+    expect(wrapper.text()).toContain('Charger la ROM')
+
+    await wrapper.find('button.card-link').trigger('click')
+    expect(wrapper.emitted('requestRom')?.[0]?.[0]).toMatchObject({ gameHash: cloudGame.gameHash })
+
+    await wrapper.find('button[aria-label="Retirer le jeu de l’historique cloud"]').trigger('click')
+    const confirmCloudDelete = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes("Retirer l'historique"))
+    await confirmCloudDelete?.trigger('click')
+    expect(wrapper.emitted('remove')?.[0]).toEqual([cloudGame.gameHash, false, true])
 
     wrapper.unmount()
   })
@@ -187,21 +246,26 @@ describe('CloudSyncDialog', () => {
     vi.restoreAllMocks()
   })
 
-  it('handles unconfigured state and password login flow cleanly', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ configured: true, authenticated: false }), {
+  it('handles password login flow and triggers cloud library sync cleanly', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/auth/session')) {
+        return new Response(JSON.stringify({ configured: true, authenticated: false }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ configured: true, authenticated: true }), {
+        })
+      }
+      if (url.includes('/api/auth/login')) {
+        return new Response(JSON.stringify({ configured: true, authenticated: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        }),
-      )
+        })
+      }
+      return new Response(JSON.stringify({ games: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
 
     const wrapper = await mountSuspended(CloudSyncDialog, {
       props: { open: false },
@@ -230,6 +294,7 @@ describe('CloudSyncDialog', () => {
         '/api/auth/login',
         expect.objectContaining({ method: 'POST' }),
       )
+      expect(fetchSpy).toHaveBeenCalledWith('/api/library', { cache: 'no-store' })
     })
 
     wrapper.unmount()

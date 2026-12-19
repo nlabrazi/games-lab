@@ -8,6 +8,7 @@
 
 ## ✨ Key Features
 
+- 📺 **Retro CRT TV Lounge & Console Shelf**: Browse by console channel (`AV-0` All, `CH-01`–`CH-08` consoles, `VGA` MS-DOS) with custom vector console icons, dynamic per-console living-room ambient lighting, a vintage CRT TV stage (channel zapper, scanline toggle, direct drag-and-drop onto the screen), and adaptive borderless mobile framing.
 - 📦 **100% BYOR & On-Device Library (OPFS + IndexedDB)**: Your ROMs never leave your device. Import once from phone or PC — files are cached locally in the browser's Origin Private File System (with IndexedDB fallback), fingerprinted via SHA-256 (`gameHash`), and displayed as boxart tiles with auto-resolved covers/descriptions and inline card editing.
 - ❓ **Built-in Help, Controls & FAQ**: Accessible from the hub header, compact icon footer, and player top bar, including AZERTY/QWERTY keyboard mappings, touch/Bluetooth usage, and BYOR FAQ.
 - 🎮 **Multi-Engine Browser Emulation**:
@@ -19,7 +20,7 @@
   - **Gamepad API auto-detection**: Touch controls automatically hide when a Bluetooth/USB controller is connected.
 - 💾 **Lightweight Local & Password-Protected Cloud Saves**:
   - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, and 1-click export/import.
-  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, and `409` conflict detection.
+  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`) and lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes) between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, `409` conflict detection, and 1-click local ROM relinking on new devices.
 - 🧱 **Shared Platform Stack**: Extends `@nlabrazi/nuxt-layer` (Umami analytics & `GET /api/health`), `@nlabrazi/config-biome`, `@nlabrazi/config-vitest` (70% line coverage threshold), `@nlabrazi/config-playwright`, multi-stage non-root Docker build published to GHCR via Jenkins (`nabster-ci`), and Renovate.
 
 ---
