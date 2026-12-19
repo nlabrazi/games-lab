@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Interactive console channel shelf (`AV-0` Multi-Consoles, `CH-01`..`CH-08` consoles, `VGA` MS-DOS) with custom vector console silhouettes, single-row horizontal scroll with edge fade affordances, and full keyboard arrow navigation
   - Vintage CRT television stage (`RetroTvStage`) with dynamic per-console living-room ambient lighting (`in oklab`), channel zapper (`CH ▲/▼`), scanline toggle, brief channel-zap transition (respecting `prefers-reduced-motion`), and direct drag-and-drop onto the TV screen
   - Lightweight Cloud Library History sync (`/api/library`, `GET`/`PUT`/`DELETE`, fail-closed behind `NUXT_SYNC_PASSWORD`, enriched from `/api/saves`) — still zero ROM hosted on the server, while keeping game metadata, favorites, covers, DOS settings, and history across devices with 1-click local ROM relinking when launching a cloud-history game on a new device
+- **7 New Libretro WASM Consoles & Local OPFS BIOS Support (16 Systems Total)**:
+  - Added **PlayStation 1** (`pcsx_rearmed`, with dedicated 10-button `✕ ○ □ △ L1/L2/R1/R2` virtual gamepad), **Sega 32X** (`picodrive`), **PC Engine / TG-16** (`mednafen_pce_fast`), **Neo Geo Pocket / Color** (`mednafen_ngp`), **WonderSwan / Color** (`mednafen_wswan`), **Atari Lynx** (`handy`), and **Arcade / Neo Geo** (`fbneo`) with custom hardware-colored SVG icons
+  - Added 100% local on-device BIOS manager (`bios-storage.ts`, OPFS + IndexedDB fallback, never uploaded) passed automatically to Nostalgist for PlayStation 1, Atari Lynx, and Arcade / Neo Geo
 
 ## [v1.0.0] - 2026-12-19
 

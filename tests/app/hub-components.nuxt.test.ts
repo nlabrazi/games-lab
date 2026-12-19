@@ -54,10 +54,12 @@ describe('ConsoleShelf', () => {
     })
 
     const tabs = wrapper.findAll('button[role="tab"]')
-    expect(tabs.length).toBe(10)
+    expect(tabs.length).toBe(17)
     expect(wrapper.text()).toContain('AV-0')
     expect(wrapper.text()).toContain('CH-04')
     expect(wrapper.text()).toContain('SNES')
+    expect(wrapper.text()).toContain('PS1')
+    expect(wrapper.text()).toContain('ARC')
     expect(wrapper.text()).toContain('VGA')
 
     // Click GBA tab (index 3: all, gb, gbc, gba)

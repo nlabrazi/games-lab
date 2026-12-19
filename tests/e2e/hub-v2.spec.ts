@@ -16,6 +16,19 @@ test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
     await expect(page.getByRole('heading', { name: 'Super Nintendo', exact: true })).toBeVisible()
     await expect(page.getByText('Prêt pour Super Nintendo')).toBeVisible()
 
+    // Zap to PlayStation 1 channel and verify optional local OPFS BIOS import/remove
+    await page.getByRole('tab', { name: /PS1/ }).click()
+    await expect(page.getByRole('heading', { name: 'PlayStation', exact: true })).toBeVisible()
+    const biosInput = page.getByLabel('Importer un fichier BIOS PlayStation (optionnel)')
+    await biosInput.setInputFiles({
+      name: 'scph5501.bin',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('PS1-DUMMY-BIOS-BYTES'),
+    })
+    await expect(page.getByText('scph5501.bin', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Supprimer le BIOS scph5501.bin' }).click()
+    await expect(page.getByText('scph5501.bin', { exact: true })).toHaveCount(0)
+
     // Zap back to AV-0 Tous
     await page.getByRole('tab', { name: /Tous/ }).click()
 
