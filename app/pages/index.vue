@@ -1,18 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useCloudAuth } from '~/composables/useCloudAuth'
 import { useLibrary } from '~/composables/useLibrary'
-import { getSystemDefinition } from '~/data/systems'
-import type { LibraryGame, SystemId } from '~/types/emulator'
+import {
+  CHANNEL_IDS,
+  getChannelTheme,
+  getSystemAcceptFilter,
+  getSystemDefinition,
+} from '~/data/systems'
+import type { ChannelId, LibraryGame, SystemId } from '~/types/emulator'
 import { formatBytes } from '~/utils/game-hash'
 
 const {
   games,
+  localGames,
   isLoading,
   isImporting,
+  isSyncingHistory,
   storageInfo,
   refreshLibrary,
+  syncCloudLibrary,
   importFiles,
+  relinkCloudGame,
   toggleFavorite,
   updateGameDetails,
   removeGame,
@@ -20,15 +29,160 @@ const {
 
 const { configured, authenticated, refreshSession } = useCloudAuth()
 
-const selectedFilter = ref<SystemId | 'all' | 'favorites'>('all')
+const selectedChannel = ref<ChannelId>('all')
+const onlyFavorites = ref(false)
 const searchQuery = ref('')
 const cloudDialogOpen = ref(false)
 const helpDialogOpen = ref(false)
 const editingGame = ref<LibraryGame | null>(null)
 const editDialogOpen = ref(false)
 const feedbackMessage = ref('')
+const relinkMismatchGame = ref<LibraryGame | null>(null)
 const importErrors = ref<Array<{ fileName: string; message: string }>>([])
-const importZoneRef = ref<{ openPicker: () => void } | null>(null)
+
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const relinkInputRef = ref<HTMLInputElement | null>(null)
+const pendingRelinkGame = ref<LibraryGame | null>(null)
+
+const activeTheme = computed(() => getChannelTheme(selectedChannel.value))
+
+const activeSystemDef = computed(() =>
+  selectedChannel.value === 'all' ? null : getSystemDefinition(selectedChannel.value),
+)
+
+const activeAcceptFilter = computed(() => getSystemAcceptFilter(selectedChannel.value))
+
+const relinkAcceptFilter = computed(() =>
+  pendingRelinkGame.value
+    ? getSystemAcceptFilter(pendingRelinkGame.value.systemId)
+    : activeAcceptFilter.value,
+)
+
+const roomStyle = computed(() => ({
+  '--room-accent': activeTheme.value.accentColor,
+  '--room-ambient': activeTheme.value.ambientHex,
+  '--room-glow': activeTheme.value.glowHex,
+}))
+
+const channelGames = computed(() => {
+  if (selectedChannel.value === 'all') return games.value
+  return games.value.filter((game) => game.systemId === selectedChannel.value)
+})
+
+const favoriteCount = computed(() => channelGames.value.filter((game) => game.favorite).length)
+
+const filteredGames = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
+  return channelGames.value.filter((game) => {
+    if (onlyFavorites.value && !game.favorite) return false
+    if (!query) return true
+    const system = getSystemDefinition(game.systemId)
+    return (
+      game.title.toLowerCase().includes(query) ||
+      game.fileName.toLowerCase().includes(query) ||
+      system.name.toLowerCase().includes(query) ||
+      system.shortName.toLowerCase().includes(query)
+    )
+  })
+})
+
+const lastPlayedGame = computed(
+  () => channelGames.value.find((game) => game.lastPlayedAt !== null) ?? null,
+)
+
+const cloudOnlyCount = computed(
+  () => channelGames.value.filter((game) => game.romAvailable === false).length,
+)
+
+const stepChannel = (delta: -1 | 1) => {
+  const idx = CHANNEL_IDS.indexOf(selectedChannel.value)
+  const next = (idx + delta + CHANNEL_IDS.length) % CHANNEL_IDS.length
+  const nextId = CHANNEL_IDS[next]
+  if (nextId) {
+    selectedChannel.value = nextId
+  }
+}
+
+const openImportPicker = () => {
+  fileInputRef.value?.click()
+}
+
+const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
+  feedbackMessage.value = ''
+  relinkMismatchGame.value = null
+  importErrors.value = []
+
+  const effectiveForced =
+    forcedSystemId ??
+    (selectedChannel.value === 'dos' && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
+      ? 'dos'
+      : undefined)
+
+  const result = await importFiles(files, effectiveForced)
+  if (result.imported.length > 0) {
+    const firstImported = result.imported[0]
+    feedbackMessage.value =
+      result.imported.length === 1
+        ? `« ${firstImported?.title} » ajouté sur cet appareil.`
+        : `${result.imported.length} jeux ajoutés sur cet appareil.`
+
+    // If user is currently tuned to a different specific console, zap directly to the imported console
+    if (
+      firstImported &&
+      selectedChannel.value !== 'all' &&
+      selectedChannel.value !== firstImported.systemId
+    ) {
+      selectedChannel.value = firstImported.systemId
+    }
+  }
+  importErrors.value = result.errors
+}
+
+const handleFileInputChange = (event: Event) => {
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || !input.files?.length) return
+  const files = Array.from(input.files)
+  input.value = ''
+  void handleImportFiles(files)
+}
+
+const handleRequestRelinkRom = async (game: LibraryGame) => {
+  pendingRelinkGame.value = game
+  await nextTick()
+  relinkInputRef.value?.click()
+}
+
+const handleRelinkFileChange = async (event: Event) => {
+  const input = event.target
+  const target = pendingRelinkGame.value
+  if (!(input instanceof HTMLInputElement) || !input.files?.length || !target) return
+
+  const file = input.files[0]
+  input.value = ''
+  pendingRelinkGame.value = null
+  if (!file) return
+
+  feedbackMessage.value = ''
+  relinkMismatchGame.value = null
+  importErrors.value = []
+
+  try {
+    const { game: imported, exactHashMatch } = await relinkCloudGame(target, file)
+    if (exactHashMatch) {
+      await navigateTo(`/play/${imported.gameHash}`)
+      return
+    }
+    relinkMismatchGame.value = imported
+    feedbackMessage.value = `« ${imported.title} » chargé, mais son empreinte diffère de la fiche cloud d'origine (les sauvegardes cloud restent liées à l'autre révision de ROM).`
+  } catch (error) {
+    importErrors.value = [
+      {
+        fileName: file.name,
+        message: error instanceof Error ? error.message : 'Impossible de charger cette ROM.',
+      },
+    ]
+  }
+}
 
 const openEditGame = (game: LibraryGame) => {
   editingGame.value = game
@@ -50,86 +204,101 @@ const handleSaveGameDetails = async (
   feedbackMessage.value = `Fiche de « ${details.title} » mise à jour.`
 }
 
-const lastPlayedGame = computed(
-  () => games.value.find((game) => game.lastPlayedAt !== null) ?? null,
-)
-
-const filteredGames = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
-  return games.value.filter((game) => {
-    if (selectedFilter.value === 'favorites' && !game.favorite) return false
-    if (
-      selectedFilter.value !== 'all' &&
-      selectedFilter.value !== 'favorites' &&
-      game.systemId !== selectedFilter.value
-    ) {
-      return false
-    }
-    if (!query) return true
-    const system = getSystemDefinition(game.systemId)
-    return (
-      game.title.toLowerCase().includes(query) ||
-      game.fileName.toLowerCase().includes(query) ||
-      system.name.toLowerCase().includes(query) ||
-      system.shortName.toLowerCase().includes(query)
-    )
-  })
-})
-
-const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
-  feedbackMessage.value = ''
-  importErrors.value = []
-
-  const result = await importFiles(files, forcedSystemId)
-  if (result.imported.length > 0) {
-    feedbackMessage.value =
-      result.imported.length === 1
-        ? `« ${result.imported[0]?.title} » ajouté à cet appareil.`
-        : `${result.imported.length} jeux ajoutés à cet appareil.`
-  }
-  importErrors.value = result.errors
+const handleRemoveGame = async (
+  gameHash: string,
+  deleteSaves: boolean,
+  removeFromCloud = false,
+) => {
+  await removeGame(gameHash, deleteSaves, removeFromCloud)
 }
+
+watch(selectedChannel, () => {
+  onlyFavorites.value = false
+})
 
 onMounted(async () => {
   await Promise.all([refreshLibrary(), refreshSession()])
+  if (authenticated.value) {
+    await syncCloudLibrary()
+  }
 })
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col">
+  <div class="lounge-page relative flex min-h-dvh flex-col" :style="roomStyle">
+    <!-- Dynamic living-room atmospheric background tied to the selected console -->
+    <div
+      class="lounge-room-bg pointer-events-none fixed inset-0 -z-10 transition-all duration-500"
+      aria-hidden="true"
+    />
+
+    <!-- Universal hidden ROM picker (supports auto-detection + filtered console extensions) -->
+    <input
+      ref="fileInputRef"
+      type="file"
+      multiple
+      :accept="activeAcceptFilter"
+      class="sr-only"
+      aria-label="Sélectionner des fichiers de jeux"
+      @change="handleFileInputChange"
+    />
+
+    <!-- Dedicated hidden ROM picker when relinking a cloud-history game -->
+    <input
+      ref="relinkInputRef"
+      type="file"
+      :accept="relinkAcceptFilter"
+      class="sr-only"
+      aria-label="Charger la ROM locale pour le jeu sélectionné"
+      @change="handleRelinkFileChange"
+    />
+
+    <!-- Slim top navigation bar -->
     <header
-      class="sticky top-0 z-30 border-b border-neon-cyan/20 bg-dark/90 backdrop-blur-md"
+      class="sticky top-0 z-30 border-b border-white/10 bg-dark/85 backdrop-blur-md"
       style="padding-top: env(safe-area-inset-top, 0px);"
     >
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div class="flex items-center gap-3">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
+        <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <span
-            class="flex h-10 w-10 items-center justify-center rounded-xl border border-neon-cyan/50 bg-dark-card text-xl shadow-md shadow-neon-cyan/15"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-dark-card text-lg shadow-md transition-colors duration-300 sm:h-10 sm:w-10 sm:text-xl"
+            :style="{
+              borderColor: `${activeTheme.accentColor}88`,
+              boxShadow: `0 0 18px ${activeTheme.accentColor}26`,
+            }"
             aria-hidden="true"
           >
             🕹️
           </span>
-          <div>
-            <h1 class="retro-glow-title font-pixel text-sm tracking-wide text-neon-cyan sm:text-base">
+          <div class="min-w-0">
+            <h1
+              class="truncate font-pixel text-xs tracking-wide transition-colors duration-300 sm:text-base"
+              :style="{
+                color: activeTheme.accentColor,
+                textShadow: `0 0 14px ${activeTheme.accentColor}66`,
+              }"
+            >
               Games Lab
             </h1>
-            <p class="text-xs text-slate-400">Hub rétro-gaming BYOR · Consoles &amp; MS-DOS</p>
+            <p class="hidden text-xs text-slate-400 sm:block">
+              Salon rétro BYOR · Consoles &amp; MS-DOS
+            </p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            class="retro-btn-secondary text-sm"
+            class="retro-btn-secondary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
             aria-label="Ouvrir l'aide, les contrôles et la FAQ"
             @click="helpDialogOpen = true"
           >
-            ? Aide
+            ? <span class="hidden sm:inline">Aide</span>
           </button>
 
           <button
             type="button"
-            class="retro-btn-secondary text-sm"
+            class="retro-btn-secondary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
             @click="cloudDialogOpen = true"
           >
             <span
@@ -146,32 +315,49 @@ onMounted(async () => {
             <span>{{ authenticated ? 'Cloud actif' : 'Sync Cloud' }}</span>
           </button>
 
-          <button
-            type="button"
-            class="retro-btn-primary text-sm"
-            :disabled="isImporting"
-            @click="importZoneRef?.openPicker()"
-          >
-            + Charger un jeu
-          </button>
+          <div class="hidden sm:block">
+            <button
+              type="button"
+              class="retro-btn-primary text-sm"
+              :disabled="isImporting"
+              @click="openImportPicker"
+            >
+              {{ isImporting ? 'Import…' : '+ Charger un jeu' }}
+            </button>
+          </div>
         </div>
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6">
+    <main class="mx-auto w-full max-w-6xl flex-1 space-y-5 px-3 py-5 sm:px-4 sm:py-6">
+      <!-- Feedback & error banners -->
       <div
         v-if="feedbackMessage"
         role="status"
-        class="flex items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-100"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-100"
       >
         <span>{{ feedbackMessage }}</span>
-        <button
-          type="button"
-          class="text-xs text-emerald-200 underline"
-          @click="feedbackMessage = ''"
-        >
-          Fermer
-        </button>
+        <div class="flex items-center gap-3">
+          <NuxtLink
+            v-if="relinkMismatchGame"
+            :to="`/play/${relinkMismatchGame.gameHash}`"
+            class="rounded-lg border border-emerald-300/60 bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-white no-underline hover:bg-emerald-500/35"
+          >
+            ▶ Lancer quand même
+          </NuxtLink>
+          <button
+            type="button"
+            class="text-xs text-emerald-200 underline"
+            @click="
+              () => {
+                feedbackMessage = ''
+                relinkMismatchGame = null
+              }
+            "
+          >
+            Fermer
+          </button>
+        </div>
       </div>
 
       <div
@@ -187,73 +373,231 @@ onMounted(async () => {
         </ul>
       </div>
 
-      <section
-        v-if="lastPlayedGame"
-        aria-label="Reprendre la dernière partie"
-        class="retro-surface relative overflow-hidden rounded-2xl border-neon-cyan/40 p-5"
+      <!-- Console Channel Shelf -->
+      <ConsoleShelf v-model:channel="selectedChannel" :games="games" />
+
+      <!-- Old-school CRT Television Stage -->
+      <RetroTvStage
+        :theme="activeTheme"
+        :authenticated="authenticated"
+        :total-channel-games="channelGames.length"
+        :favorite-count="favoriteCount"
+        :only-favorites="onlyFavorites"
+        :search-query="searchQuery"
+        @prev-channel="stepChannel(-1)"
+        @next-channel="stepChannel(1)"
+        @open-cloud-sync="cloudDialogOpen = true"
+        @update:only-favorites="onlyFavorites = $event"
+        @update:search-query="searchQuery = $event"
+        @drop-files="handleImportFiles"
       >
-        <div
-          class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+        <!-- Quick Resume strip inside the TV when a last-played game exists -->
+        <section
+          v-if="lastPlayedGame && !searchQuery && !onlyFavorites"
+          aria-label="Reprendre la dernière partie"
+          class="mb-5 flex flex-col gap-3 rounded-xl border bg-dark/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+          :style="{ borderColor: `${activeTheme.accentColor}44` }"
         >
           <div class="min-w-0">
-            <p class="font-pixel text-[10px] text-neon-magenta">Reprendre la partie</p>
-            <h2 class="mt-1.5 text-xl font-bold text-white">{{ lastPlayedGame.title }}</h2>
-            <p class="mt-1 text-sm text-slate-300">
-              {{ getSystemDefinition(lastPlayedGame.systemId).name }} ·
-              {{ formatBytes(lastPlayedGame.sizeBytes) }}
+            <p
+              class="font-pixel text-[10px]"
+              :style="{ color: activeTheme.accentColor }"
+            >
+              Reprendre la partie
+            </p>
+            <h3 class="mt-1 truncate text-lg font-bold text-white">{{ lastPlayedGame.title }}</h3>
+            <p class="mt-0.5 text-xs text-slate-300">
+              {{ getSystemDefinition(lastPlayedGame.systemId).name }}
+              <template v-if="lastPlayedGame.sizeBytes > 0">
+                · {{ formatBytes(lastPlayedGame.sizeBytes) }}
+              </template>
+              <template v-if="lastPlayedGame.romAvailable === false">
+                · ☁ Historique cloud (ROM locale à charger)
+              </template>
             </p>
           </div>
 
+          <button
+            v-if="lastPlayedGame.romAvailable === false"
+            type="button"
+            class="retro-btn-primary shrink-0 px-4 py-2.5 text-sm"
+            @click="handleRequestRelinkRom(lastPlayedGame)"
+          >
+            📂 Charger la ROM &amp; reprendre
+          </button>
           <NuxtLink
+            v-else
             :to="`/play/${lastPlayedGame.gameHash}`"
-            class="retro-btn-primary shrink-0 px-5 py-3 text-sm no-underline"
+            class="retro-btn-primary shrink-0 px-4 py-2.5 text-sm no-underline"
           >
             ▶ Reprendre maintenant
           </NuxtLink>
-        </div>
-      </section>
+        </section>
 
-      <DropImportZone
-        ref="importZoneRef"
-        :compact="games.length > 0"
-        :is-importing="isImporting"
-        @import-files="handleImportFiles"
-      />
-
-      <section v-if="games.length > 0" aria-label="Ma bibliothèque locale" class="space-y-4">
-        <SystemFilterBar
-          v-model:filter="selectedFilter"
-          v-model:search="searchQuery"
-          :games="games"
-        />
-
+        <!-- Loading indicator -->
         <div
-          v-if="filteredGames.length === 0"
-          class="retro-surface rounded-2xl p-8 text-center text-sm text-slate-300"
+          v-if="isLoading && games.length === 0"
+          class="py-16 text-center text-sm text-slate-400"
         >
-          Aucun jeu ne correspond à ce filtre ou à cette recherche.
+          Allumage du tube cathodique…
         </div>
 
+        <!-- Games grid inside the CRT screen -->
+        <div v-else-if="filteredGames.length > 0" class="space-y-4">
+          <div
+            v-if="cloudOnlyCount > 0 || isSyncingHistory"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-100"
+          >
+            <span v-if="isSyncingHistory">Synchronisation de ton historique cloud…</span>
+            <span v-else>
+              ☁ {{ cloudOnlyCount }} jeu{{ cloudOnlyCount > 1 ? 'x' : '' }} issu{{ cloudOnlyCount > 1 ? 's' : '' }}
+              de ton historique cloud : clique dessus pour charger la ROM locale et reprendre tes sauvegardes.
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <LibraryGameCard
+              v-for="game in filteredGames"
+              :key="game.gameHash"
+              :game="game"
+              @toggle-favorite="toggleFavorite"
+              @edit="openEditGame"
+              @remove="handleRemoveGame"
+              @request-rom="handleRequestRelinkRom"
+            />
+
+            <!-- Quick cartridge insert tile inside the TV -->
+            <button
+              type="button"
+              class="insert-cartridge-tile flex min-h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-600/70 bg-dark/45 p-5 text-center transition-colors hover:bg-dark/75"
+              :style="{ '--tile-accent': activeTheme.accentColor }"
+              :disabled="isImporting"
+              @click="openImportPicker"
+            >
+              <ConsoleIcon
+                :system-id="activeTheme.id"
+                :accent-color="activeTheme.accentColor"
+                class="h-11 w-14 text-slate-300"
+              />
+              <span class="mt-3 font-pixel text-[11px] text-white">
+                {{
+                  activeSystemDef
+                    ? `+ Ajouter un jeu ${activeSystemDef.shortName}`
+                    : '+ Ajouter un jeu'
+                }}
+              </span>
+              <span class="mt-1.5 text-xs text-slate-400">
+                Glisse ta ROM ou clique pour parcourir ({{
+                  activeSystemDef ? activeSystemDef.extensions.join(' / ') : 'tous formats'
+                }})
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Empty search / favorites match -->
+        <div
+          v-else-if="channelGames.length > 0"
+          class="rounded-xl border border-slate-700/70 bg-dark/60 p-8 text-center text-sm text-slate-300"
+        >
+          <p>Aucun jeu ne correspond à ce filtre ou à cette recherche.</p>
+          <button
+            type="button"
+            class="retro-btn-secondary mt-3 text-xs"
+            @click="
+              () => {
+                searchQuery = ''
+                onlyFavorites = false
+              }
+            "
+          >
+            Réinitialiser les filtres
+          </button>
+        </div>
+
+        <!-- Inviting CRT Screen: Empty channel or first visit (App-first minimal) -->
         <div
           v-else
-          class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+          class="flex flex-col items-center justify-center px-2 py-10 text-center sm:py-14"
         >
-          <LibraryGameCard
-            v-for="game in filteredGames"
-            :key="game.gameHash"
-            :game="game"
-            @toggle-favorite="toggleFavorite"
-            @edit="openEditGame"
-            @remove="removeGame"
-          />
+          <div
+            class="flex h-24 w-32 items-center justify-center rounded-2xl border bg-dark/75 p-3 shadow-lg"
+            :style="{
+              borderColor: `${activeTheme.accentColor}55`,
+              boxShadow: `0 0 36px -8px ${activeTheme.accentColor}66`,
+            }"
+          >
+            <ConsoleIcon
+              :system-id="activeTheme.id"
+              :accent-color="activeTheme.accentColor"
+              class="h-16 w-24"
+            />
+          </div>
+
+          <h3 class="mt-5 font-pixel text-xs leading-relaxed text-white sm:text-sm">
+            {{
+              activeSystemDef
+                ? `Prêt pour ${activeSystemDef.name}`
+                : 'Charge tes propres jeux (BYOR)'
+            }}
+          </h3>
+
+          <p class="mt-2.5 max-w-md text-sm leading-relaxed text-slate-300">
+            <template v-if="activeSystemDef">
+              Glisse ou sélectionne {{ activeSystemDef.id === 'dos' ? 'une archive' : 'une ROM' }}
+              {{ activeSystemDef.name }} ({{ activeSystemDef.extensions.join(', ')
+              }}{{ activeSystemDef.extensions.includes('.zip') ? '' : ', .zip' }}), ou connecte-toi pour
+              retrouver ton historique.
+            </template>
+            <template v-else>
+              Rejoue à tes classiques rétro directement dans le navigateur. Glisse une ROM sur cet écran — aucun jeu n'est envoyé sur le serveur.
+            </template>
+          </p>
+
+          <!-- Two clear primary actions inside the CRT -->
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              class="retro-btn-primary px-5 py-3 text-sm"
+              :disabled="isImporting"
+              @click="openImportPicker"
+            >
+              {{
+                isImporting
+                  ? 'Import en cours…'
+                  : activeSystemDef
+                    ? activeSystemDef.id === 'dos'
+                      ? '📂 Charger une archive DOS'
+                      : `📂 Charger une ROM ${activeSystemDef.shortName}`
+                    : '📂 Charger un jeu local'
+              }}
+            </button>
+
+            <button
+              v-if="!authenticated"
+              type="button"
+              class="retro-btn-secondary px-5 py-3 text-sm"
+              @click="cloudDialogOpen = true"
+            >
+              🔐 Se connecter (Historique &amp; saves)
+            </button>
+
+            <span
+              v-else
+              class="inline-flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
+            >
+              <span class="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+              Connecté · Historique &amp; saves synchronisés
+            </span>
+          </div>
         </div>
-      </section>
+      </RetroTvStage>
 
-      <div v-else-if="isLoading" class="py-12 text-center text-sm text-slate-400">
-        Chargement de ta bibliothèque locale...
-      </div>
-
-      <StorageMeter :storage="storageInfo" :games-count="games.length" />
+      <StorageMeter
+        v-if="localGames.length > 0"
+        :storage="storageInfo"
+        :games-count="localGames.length"
+      />
     </main>
 
     <AppFooter @open-help="helpDialogOpen = true" @open-cloud-sync="cloudDialogOpen = true" />
@@ -267,3 +611,42 @@ onMounted(async () => {
     />
   </div>
 </template>
+
+<style scoped>
+.lounge-room-bg {
+  background:
+    radial-gradient(
+      ellipse 80% 55% at 50% 18%,
+      color-mix(in oklab, var(--room-accent) 18%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 65% 50% at 85% 82%,
+      color-mix(in oklab, var(--room-glow) 13%, transparent),
+      transparent 68%
+    ),
+    linear-gradient(
+      180deg var(--in-oklab),
+      color-mix(in oklab, var(--room-ambient) 68%, #070a14) 0%,
+      #070a14 100%
+    );
+}
+
+.insert-cartridge-tile:hover {
+  border-color: var(--tile-accent);
+}
+
+.lounge-page :deep(.retro-btn-primary) {
+  border-color: color-mix(in oklab, var(--room-accent) 82%, transparent);
+  background: linear-gradient(
+    135deg var(--in-oklab),
+    color-mix(in oklab, var(--room-accent) 26%, transparent),
+    color-mix(in oklab, var(--room-glow) 22%, transparent)
+  );
+}
+
+.lounge-page :deep(.retro-btn-primary:hover:not(:disabled)) {
+  border-color: var(--room-accent);
+  box-shadow: 0 0 20px color-mix(in oklab, var(--room-accent) 42%, transparent);
+}
+</style>
