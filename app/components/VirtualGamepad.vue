@@ -53,7 +53,20 @@ const setButtonState = (button: string, pressed: boolean) => {
 }
 
 const hasShoulders = computed(
-  () => props.layout === 'handheld-4' || props.layout === 'snes-6' || props.layout === 'sega-6',
+  () =>
+    props.layout === 'handheld-4' ||
+    props.layout === 'snes-6' ||
+    props.layout === 'sega-6' ||
+    props.layout === 'ps1-10',
+)
+
+const hasDualShoulders = computed(() => props.layout === 'ps1-10')
+const isDiamondLayout = computed(() => props.layout === 'snes-6' || props.layout === 'ps1-10')
+
+const diamondLabels = computed(() =>
+  props.layout === 'ps1-10'
+    ? { x: '△', y: '□', a: '○', b: '✕' }
+    : { x: 'X', y: 'Y', a: 'A', b: 'B' },
 )
 
 const faceButtons = computed<ActionButtonSpec[]>(() => {
@@ -201,23 +214,41 @@ onBeforeUnmount(() => {
   >
     <!-- Top shoulder & utility row -->
     <div class="flex items-center justify-between gap-2">
-      <button
-        v-if="hasShoulders"
-        type="button"
-        class="pointer-events-auto rounded-xl border px-5 py-2 font-pixel text-xs transition-transform"
-        :class="
-          pressedButtons.l
-            ? 'scale-95 border-neon-cyan bg-neon-cyan/35 text-white'
-            : 'border-slate-500/60 bg-dark/80 text-slate-200'
-        "
-        aria-label="Gâchette L"
-        @pointerdown="handleButtonDown('l', $event)"
-        @pointerup="handleButtonUp('l', $event)"
-        @pointercancel="handleButtonUp('l', $event)"
-        @lostpointercapture="handleButtonUp('l')"
-      >
-        L
-      </button>
+      <div v-if="hasShoulders" class="pointer-events-auto flex items-center gap-1.5">
+        <button
+          type="button"
+          class="rounded-xl border px-4 py-2 font-pixel text-xs transition-transform sm:px-5"
+          :class="
+            pressedButtons.l
+              ? 'scale-95 border-neon-cyan bg-neon-cyan/35 text-white'
+              : 'border-slate-500/60 bg-dark/80 text-slate-200'
+          "
+          :aria-label="hasDualShoulders ? 'Gâchette L1' : 'Gâchette L'"
+          @pointerdown="handleButtonDown('l', $event)"
+          @pointerup="handleButtonUp('l', $event)"
+          @pointercancel="handleButtonUp('l', $event)"
+          @lostpointercapture="handleButtonUp('l')"
+        >
+          {{ hasDualShoulders ? 'L1' : 'L' }}
+        </button>
+        <button
+          v-if="hasDualShoulders"
+          type="button"
+          class="rounded-xl border px-3 py-2 font-pixel text-[10px] transition-transform"
+          :class="
+            pressedButtons.l2
+              ? 'scale-95 border-neon-magenta bg-neon-magenta/35 text-white'
+              : 'border-slate-500/60 bg-dark/80 text-slate-300'
+          "
+          aria-label="Gâchette L2"
+          @pointerdown="handleButtonDown('l2', $event)"
+          @pointerup="handleButtonUp('l2', $event)"
+          @pointercancel="handleButtonUp('l2', $event)"
+          @lostpointercapture="handleButtonUp('l2')"
+        >
+          L2
+        </button>
+      </div>
       <div v-else />
 
       <div v-if="props.mode === 'portrait'" class="pointer-events-auto flex items-center gap-1.5">
@@ -252,23 +283,41 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <button
-        v-if="hasShoulders"
-        type="button"
-        class="pointer-events-auto rounded-xl border px-5 py-2 font-pixel text-xs transition-transform"
-        :class="
-          pressedButtons.r
-            ? 'scale-95 border-neon-cyan bg-neon-cyan/35 text-white'
-            : 'border-slate-500/60 bg-dark/80 text-slate-200'
-        "
-        aria-label="Gâchette R"
-        @pointerdown="handleButtonDown('r', $event)"
-        @pointerup="handleButtonUp('r', $event)"
-        @pointercancel="handleButtonUp('r', $event)"
-        @lostpointercapture="handleButtonUp('r')"
-      >
-        R
-      </button>
+      <div v-if="hasShoulders" class="pointer-events-auto flex items-center gap-1.5">
+        <button
+          v-if="hasDualShoulders"
+          type="button"
+          class="rounded-xl border px-3 py-2 font-pixel text-[10px] transition-transform"
+          :class="
+            pressedButtons.r2
+              ? 'scale-95 border-neon-magenta bg-neon-magenta/35 text-white'
+              : 'border-slate-500/60 bg-dark/80 text-slate-300'
+          "
+          aria-label="Gâchette R2"
+          @pointerdown="handleButtonDown('r2', $event)"
+          @pointerup="handleButtonUp('r2', $event)"
+          @pointercancel="handleButtonUp('r2', $event)"
+          @lostpointercapture="handleButtonUp('r2')"
+        >
+          R2
+        </button>
+        <button
+          type="button"
+          class="rounded-xl border px-4 py-2 font-pixel text-xs transition-transform sm:px-5"
+          :class="
+            pressedButtons.r
+              ? 'scale-95 border-neon-cyan bg-neon-cyan/35 text-white'
+              : 'border-slate-500/60 bg-dark/80 text-slate-200'
+          "
+          :aria-label="hasDualShoulders ? 'Gâchette R1' : 'Gâchette R'"
+          @pointerdown="handleButtonDown('r', $event)"
+          @pointerup="handleButtonUp('r', $event)"
+          @pointercancel="handleButtonUp('r', $event)"
+          @lostpointercapture="handleButtonUp('r')"
+        >
+          {{ hasDualShoulders ? 'R1' : 'R' }}
+        </button>
+      </div>
       <div v-else />
     </div>
 
@@ -313,65 +362,65 @@ onBeforeUnmount(() => {
       <div
         class="pointer-events-auto shrink-0"
         :class="[
-          props.layout === 'snes-6'
+          isDiamondLayout
             ? 'grid grid-cols-3 grid-rows-3 place-items-center gap-1'
             : props.layout === 'sega-6'
               ? 'grid grid-cols-3 gap-2'
               : 'flex items-center gap-3',
         ]"
       >
-        <template v-if="props.layout === 'snes-6'">
+        <template v-if="isDiamondLayout">
           <span aria-hidden="true" />
           <button
             type="button"
             class="face-btn"
             :class="toneClasses('violet', Boolean(pressedButtons.x))"
-            aria-label="Bouton X"
+            :aria-label="`Bouton ${diamondLabels.x}`"
             @pointerdown="handleButtonDown('x', $event)"
             @pointerup="handleButtonUp('x', $event)"
             @pointercancel="handleButtonUp('x', $event)"
             @lostpointercapture="handleButtonUp('x')"
           >
-            X
+            {{ diamondLabels.x }}
           </button>
           <span aria-hidden="true" />
           <button
             type="button"
             class="face-btn"
             :class="toneClasses('cyan', Boolean(pressedButtons.y))"
-            aria-label="Bouton Y"
+            :aria-label="`Bouton ${diamondLabels.y}`"
             @pointerdown="handleButtonDown('y', $event)"
             @pointerup="handleButtonUp('y', $event)"
             @pointercancel="handleButtonUp('y', $event)"
             @lostpointercapture="handleButtonUp('y')"
           >
-            Y
+            {{ diamondLabels.y }}
           </button>
           <span aria-hidden="true" />
           <button
             type="button"
             class="face-btn"
             :class="toneClasses('magenta', Boolean(pressedButtons.a))"
-            aria-label="Bouton A"
+            :aria-label="`Bouton ${diamondLabels.a}`"
             @pointerdown="handleButtonDown('a', $event)"
             @pointerup="handleButtonUp('a', $event)"
             @pointercancel="handleButtonUp('a', $event)"
             @lostpointercapture="handleButtonUp('a')"
           >
-            A
+            {{ diamondLabels.a }}
           </button>
           <span aria-hidden="true" />
           <button
             type="button"
             class="face-btn"
             :class="toneClasses('amber', Boolean(pressedButtons.b))"
-            aria-label="Bouton B"
+            :aria-label="`Bouton ${diamondLabels.b}`"
             @pointerdown="handleButtonDown('b', $event)"
             @pointerup="handleButtonUp('b', $event)"
             @pointercancel="handleButtonUp('b', $event)"
             @lostpointercapture="handleButtonUp('b')"
           >
-            B
+            {{ diamondLabels.b }}
           </button>
           <span aria-hidden="true" />
         </template>

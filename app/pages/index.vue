@@ -8,7 +8,8 @@ import {
   getSystemAcceptFilter,
   getSystemDefinition,
 } from '~/data/systems'
-import type { ChannelId, LibraryGame, SystemId } from '~/types/emulator'
+import type { ChannelId, LibraryGame, LocalBiosRecord, SystemId } from '~/types/emulator'
+import { deleteBiosFile, importBiosFile, listBiosForSystem } from '~/utils/bios-storage'
 import { formatBytes } from '~/utils/game-hash'
 
 const {
@@ -42,7 +43,48 @@ const importErrors = ref<Array<{ fileName: string; message: string }>>([])
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const relinkInputRef = ref<HTMLInputElement | null>(null)
+const biosInputRef = ref<HTMLInputElement | null>(null)
 const pendingRelinkGame = ref<LibraryGame | null>(null)
+const activeSystemBios = ref<LocalBiosRecord[]>([])
+
+const refreshActiveBios = async () => {
+  if (import.meta.server || !activeSystemDef.value?.biosSpec) {
+    activeSystemBios.value = []
+    return
+  }
+  activeSystemBios.value = await listBiosForSystem(activeSystemDef.value.id).catch(() => [])
+}
+
+const handleImportBiosChange = async (event: Event) => {
+  const input = event.target
+  const sys = activeSystemDef.value
+  if (!(input instanceof HTMLInputElement) || !input.files?.length || !sys?.biosSpec) return
+  const files = Array.from(input.files)
+  input.value = ''
+  feedbackMessage.value = ''
+  importErrors.value = []
+
+  for (const file of files) {
+    try {
+      const saved = await importBiosFile(sys.id, file)
+      feedbackMessage.value = `BIOS local « ${saved.fileName} » enregistré sur cet appareil (${sys.shortName}).`
+    } catch (error) {
+      importErrors.value.push({
+        fileName: file.name,
+        message: error instanceof Error ? error.message : "Impossible d'importer ce BIOS.",
+      })
+    }
+  }
+  await refreshActiveBios()
+}
+
+const handleDeleteBios = async (fileName: string) => {
+  const sys = activeSystemDef.value
+  if (!sys) return
+  await deleteBiosFile(sys.id, fileName)
+  await refreshActiveBios()
+  feedbackMessage.value = `BIOS local « ${fileName} » retiré de cet appareil.`
+}
 
 const activeTheme = computed(() => getChannelTheme(selectedChannel.value))
 
@@ -114,9 +156,11 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
 
   const effectiveForced =
     forcedSystemId ??
-    (selectedChannel.value === 'dos' && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
-      ? 'dos'
-      : undefined)
+    (selectedChannel.value === 'arcade'
+      ? 'arcade'
+      : selectedChannel.value === 'dos' && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
+        ? 'dos'
+        : undefined)
 
   const result = await importFiles(files, effectiveForced)
   if (result.imported.length > 0) {
@@ -214,6 +258,7 @@ const handleRemoveGame = async (
 
 watch(selectedChannel, () => {
   onlyFavorites.value = false
+  void refreshActiveBios()
 })
 
 onMounted(async () => {
@@ -391,6 +436,58 @@ onMounted(async () => {
         @update:search-query="searchQuery = $event"
         @drop-files="handleImportFiles"
       >
+        <!-- Optional local OPFS BIOS bar (only shown on consoles that support BIOS: PS1, Lynx, Arcade) -->
+        <div
+          v-if="activeSystemDef?.biosSpec"
+          class="mb-5 flex flex-col gap-2.5 rounded-xl border border-slate-700/70 bg-dark/65 px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+        >
+          <input
+            ref="biosInputRef"
+            type="file"
+            multiple
+            :accept="activeSystemDef.biosSpec.accept"
+            class="sr-only"
+            :aria-label="`Importer un fichier ${activeSystemDef.biosSpec.label}`"
+            @change="handleImportBiosChange"
+          />
+          <div class="min-w-0 space-y-1">
+            <p class="font-semibold text-slate-100">
+              🧩 {{ activeSystemDef.biosSpec.label }}
+              <span v-if="activeSystemBios.length > 0" class="ml-1.5 text-emerald-300">
+                ({{ activeSystemBios.length }} local)
+              </span>
+            </p>
+            <p class="text-slate-400">
+              {{ activeSystemDef.biosSpec.hint }}
+            </p>
+            <div v-if="activeSystemBios.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+              <span
+                v-for="bios in activeSystemBios"
+                :key="bios.id"
+                class="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-200"
+              >
+                <span>{{ bios.fileName }}</span>
+                <button
+                  type="button"
+                  class="min-h-0 text-rose-300 hover:text-rose-200"
+                  :aria-label="`Supprimer le BIOS ${bios.fileName}`"
+                  @click="handleDeleteBios(bios.fileName)"
+                >
+                  ✕
+                </button>
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="retro-btn-secondary shrink-0 px-3 py-1.5 text-xs"
+            @click="biosInputRef?.click()"
+          >
+            + Importer BIOS local
+          </button>
+        </div>
+
         <!-- Quick Resume strip inside the TV when a last-played game exists -->
         <section
           v-if="lastPlayedGame && !searchQuery && !onlyFavorites"

@@ -157,6 +157,90 @@ withDefaults(
       <path d="M52.5 17.8l2.2-1.4" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" />
     </template>
 
+    <!-- Sega 32X (Black mushroom add-on + crimson/gold 32X badge) -->
+    <template v-else-if="systemId === 'sega32x'">
+      <path d="M12 19c4-6 36-6 40 0l5 12c1 3-1 6-5 6H12c-4 0-6-3-5-6l5-12Z" fill="#181c28" stroke="#64748b" stroke-width="1.6" />
+      <rect x="21" y="18.5" width="22" height="5" rx="1.5" fill="#0f172a" stroke="#f43f5e" stroke-width="1.3" />
+      <path d="M18 30.5h28" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
+      <circle cx="14" cy="30.5" r="2" fill="#f43f5e" />
+      <circle cx="50" cy="30.5" r="2" fill="#f43f5e" />
+    </template>
+
+    <!-- PlayStation 1 (Iconic light-grey square console + round disc lid + 4-color accents) -->
+    <template v-else-if="systemId === 'ps1'">
+      <rect x="7" y="10" width="50" height="30" rx="3.5" fill="#cbd5e1" stroke="#64748b" stroke-width="1.5" />
+      <circle cx="32" cy="24" r="11" fill="#94a3b8" stroke="#475569" stroke-width="1.6" />
+      <circle cx="32" cy="24" r="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.2" />
+      <circle cx="13.5" cy="18" r="2.6" fill="#e2e8f0" stroke="#475569" stroke-width="1.2" />
+      <circle cx="13.5" cy="27" r="2.1" fill="#e2e8f0" stroke="#475569" stroke-width="1.2" />
+      <circle cx="50.5" cy="18" r="2.6" fill="#e2e8f0" stroke="#475569" stroke-width="1.2" />
+      <circle cx="13.5" cy="13.5" r="1.2" fill="#22c55e" />
+      <rect x="13" y="34.5" width="12" height="3" rx="0.8" fill="#475569" />
+      <rect x="39" y="34.5" width="12" height="3" rx="0.8" fill="#475569" />
+      <circle cx="48.5" cy="27.5" r="1.3" fill="#38bdf8" />
+      <circle cx="52" cy="27.5" r="1.3" fill="#ec4899" />
+    </template>
+
+    <!-- PC Engine (Compact white/cream square console + HuCard orange slot) -->
+    <template v-else-if="systemId === 'pce'">
+      <rect x="11" y="8" width="42" height="32" rx="3.5" fill="#f1efe9" stroke="#94a3b8" stroke-width="1.5" />
+      <rect x="15" y="12" width="34" height="16" rx="2" fill="#e2dfd6" stroke="#cbd5e1" stroke-width="1" />
+      <rect x="20" y="17.5" width="24" height="4.5" rx="1" fill="#1e293b" />
+      <rect x="22" y="18.7" width="20" height="2" rx="0.5" fill="#f97316" />
+      <rect x="15" y="32" width="11" height="4" rx="1" fill="#dc2626" />
+      <circle cx="44" cy="34" r="2.2" fill="#334155" />
+    </template>
+
+    <!-- Neo Geo Pocket Color (Metallic blue/silver handheld + clicky thumbstick) -->
+    <template v-else-if="systemId === 'ngp'">
+      <rect x="6" y="11" width="52" height="26" rx="9" fill="#0284c7" stroke="#7dd3fc" stroke-width="1.5" />
+      <rect x="19.5" y="14.5" width="25" height="19" rx="2" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+      <rect x="22" y="16.8" width="20" height="14.4" rx="1" fill="#38bdf8" fill-opacity="0.3" stroke="#bae6fd" stroke-width="1" />
+      <circle cx="13" cy="24" r="4.2" fill="#1e293b" stroke="#e2e8f0" stroke-width="1.5" />
+      <circle cx="13" cy="24" r="1.6" fill="#facc15" />
+      <circle cx="52" cy="22" r="2.2" fill="#facc15" />
+      <circle cx="48" cy="26.5" r="2.2" fill="#ef4444" />
+    </template>
+
+    <!-- WonderSwan (Sleek pearl-teal handheld + dual 4-way X/Y buttons) -->
+    <template v-else-if="systemId === 'wswan'">
+      <rect x="5" y="12" width="54" height="24" rx="7" fill="#0f766e" stroke="#5eead4" stroke-width="1.5" />
+      <rect x="21" y="15" width="24" height="16" rx="2" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+      <rect x="23" y="17" width="20" height="12" rx="1" fill="#2dd4bf" fill-opacity="0.28" stroke="#5eead4" stroke-width="1" />
+      <path d="M10.5 21h5M13 18.5v5" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" />
+      <path d="M10.5 29h5M13 26.5v5" stroke="#99f6e4" stroke-width="2" stroke-linecap="round" />
+      <circle cx="52.5" cy="21.5" r="2.2" fill="#f1f5f9" />
+      <circle cx="49" cy="26.5" r="2.2" fill="#f1f5f9" />
+    </template>
+
+    <!-- Atari Lynx (Chunky matte-black handheld + warm amber screen) -->
+    <template v-else-if="systemId === 'lynx'">
+      <rect x="5" y="11" width="54" height="26" rx="6" fill="#262936" stroke="#64748b" stroke-width="1.6" />
+      <rect x="19" y="14.5" width="26" height="19" rx="2" fill="#111827" stroke="#eab308" stroke-width="1.3" />
+      <rect x="21.5" y="17" width="21" height="14" rx="1" fill="#eab308" fill-opacity="0.26" />
+      <path d="M9.5 24h6.5M12.75 20.75v6.5" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round" />
+      <circle cx="52.5" cy="19.5" r="2" fill="#eab308" />
+      <circle cx="49" cy="23.5" r="2" fill="#f97316" />
+      <circle cx="52.5" cy="28.5" r="1.8" fill="#eab308" />
+    </template>
+
+    <!-- Arcade / Neo Geo (Classic upright marquee cabinet + red balltop stick + 6 buttons) -->
+    <template v-else-if="systemId === 'arcade'">
+      <path d="M15 6h34l3 7v29H12V13l3-7Z" fill="#1e1b2e" stroke="#a855f7" stroke-width="1.6" stroke-linejoin="round" />
+      <rect x="16" y="7.5" width="32" height="5" rx="1" fill="#e879f9" />
+      <rect x="17" y="15" width="30" height="15" rx="2" fill="#090d1a" stroke="#facc15" stroke-width="1.3" />
+      <path d="M22 25l4-5 4 3 5-5 4 7" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M12 32h40v8H12v-8Z" fill="#2e1065" />
+      <path d="M21 36v-3" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round" />
+      <circle cx="21" cy="32.5" r="2.2" fill="#ef4444" />
+      <circle cx="31" cy="34.5" r="1.5" fill="#facc15" />
+      <circle cx="35.5" cy="34.5" r="1.5" fill="#22c55e" />
+      <circle cx="40" cy="34.5" r="1.5" fill="#38bdf8" />
+      <circle cx="31" cy="38" r="1.5" fill="#ef4444" />
+      <circle cx="35.5" cy="38" r="1.5" fill="#e879f9" />
+      <circle cx="40" cy="38" r="1.5" fill="#f97316" />
+    </template>
+
     <!-- MS-DOS PC (Classic 90s beige CRT monitor + desktop tower w/ 3.5" floppy & C:\>) -->
     <template v-else>
       <rect x="12" y="5" width="40" height="26" rx="3" fill="#ded7c3" stroke="#9c937c" stroke-width="1.4" />
