@@ -1,4 +1,5 @@
 import type { LocalBiosRecord, SystemId } from '~/types/emulator'
+import { normalizeLocalBiosPayload } from '../../shared/utils/bios-normalizer'
 import {
   BIOS_STORE,
   openGamesLabDb,
@@ -142,8 +143,11 @@ export const importBiosFile = async (systemId: SystemId, file: File): Promise<Lo
     throw new Error(`Le fichier BIOS « ${file.name} » dépasse 20 Mo.`)
   }
 
-  const fileName = sanitizeBiosFileName(file.name)
-  const bytes = new Uint8Array(await file.arrayBuffer())
+  const rawFileName = sanitizeBiosFileName(file.name)
+  const rawBytes = new Uint8Array(await file.arrayBuffer())
+  const normalized = normalizeLocalBiosPayload(systemId, rawFileName, rawBytes)
+  const fileName = normalized.fileName
+  const bytes = normalized.bytes
 
   void requestPersistentStorage()
 
@@ -176,17 +180,18 @@ export const readBiosBinariesForSystem = async (
   systemId: SystemId,
 ): Promise<Array<{ fileName: string; data: Uint8Array }>> => {
   const records = await listBiosForSystem(systemId)
-  const loaded: Array<{ fileName: string; data: Uint8Array }> = []
+  const byFileName = new Map<string, Uint8Array>()
 
   for (const record of records) {
     const fromOpfs = await readBiosFromOpfs(systemId, record.fileName)
-    const data = fromOpfs ?? (await readBiosFromIdb(systemId, record.fileName))
-    if (data && data.byteLength > 0) {
-      loaded.push({ fileName: record.fileName, data })
+    const rawData = fromOpfs ?? (await readBiosFromIdb(systemId, record.fileName))
+    if (rawData && rawData.byteLength > 0) {
+      const normalized = normalizeLocalBiosPayload(systemId, record.fileName, rawData)
+      byFileName.set(normalized.fileName, normalized.bytes)
     }
   }
 
-  return loaded
+  return Array.from(byFileName.entries()).map(([fileName, data]) => ({ fileName, data }))
 }
 
 export const deleteBiosFile = async (systemId: SystemId, fileName: string): Promise<void> => {
