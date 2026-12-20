@@ -15,6 +15,7 @@ services:
       NUXT_HOST: 0.0.0.0
       NUXT_PORT: 3000
       NUXT_SAVES_DIR: /app/local/saves
+      NUXT_BIOS_DIR: /app/local/bios
       NUXT_SYNC_PASSWORD: ${NUXT_SYNC_PASSWORD:-}
       NUXT_SESSION_SECRET: ${NUXT_SESSION_SECRET:-}
       CHOKIDAR_USEPOLLING: "true"

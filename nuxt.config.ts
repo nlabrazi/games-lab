@@ -1,4 +1,5 @@
 const defaultSavesDir = import.meta.dev ? 'local/saves' : 'data/saves'
+const defaultBiosDir = import.meta.dev ? 'local/bios' : 'data/bios'
 
 export default defineNuxtConfig({
   extends: ['@nlabrazi/nuxt-layer'],
@@ -15,6 +16,7 @@ export default defineNuxtConfig({
       service: 'games-lab',
     },
     savesDir: defaultSavesDir,
+    biosDir: defaultBiosDir,
     syncPassword: '',
     sessionSecret: '',
     public: {

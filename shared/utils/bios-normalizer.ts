@@ -201,6 +201,23 @@ const ARCADE_BIOS_ZIPS: Readonly<Record<string, string>> = {
   'ym2608.zip': 'Yamaha YM2608 Rhythm ROM',
 }
 
+const MAX_ARCADE_BIOS_ZIP_BYTES = 10 * 1024 * 1024
+
+const CANDIDATE_BINARY_SIZES = new Set<number>([
+  ...KNOWN_BIOS_SIGNATURES.map((sig) => sig.expectedSizeBytes),
+  524_288, // Mirrored 2x 256 KB Kickstart dumps
+  262_656, // 256 KB PCE System Card + 512-byte copier header
+])
+
+export const isCandidateBiosFile = (fileName: string, sizeBytes: number): boolean => {
+  if (sizeBytes <= 0) return false
+  const lower = (fileName.split(/[/\\]/).pop() ?? fileName).trim().toLowerCase()
+  if (ARCADE_BIOS_ZIPS[lower]) {
+    return sizeBytes <= MAX_ARCADE_BIOS_ZIP_BYTES
+  }
+  return CANDIDATE_BINARY_SIZES.has(sizeBytes)
+}
+
 // Pure-TypeScript RFC 1321 MD5 implementation (works identically in Browser & Node.js).
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
