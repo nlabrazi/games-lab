@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { useConsoleEmulator } from '../../app/composables/useConsoleEmulator'
@@ -9,11 +10,16 @@ import type { LibraryGame } from '../../app/types/emulator'
 import { GAMES_LAB_DB_NAME } from '../../app/utils/rom-storage'
 
 const mockLaunch = vi.fn()
+const mockLoadEmulatorJsCore = vi.fn()
 
 vi.mock('nostalgist', () => ({
   Nostalgist: {
     launch: (...args: unknown[]) => mockLaunch(...args),
   },
+}))
+
+vi.mock('../../app/utils/emulatorjs-core', () => ({
+  loadEmulatorJsCore: (...args: unknown[]) => mockLoadEmulatorJsCore(...args),
 }))
 
 const sampleConsoleGame: LibraryGame = {
@@ -42,6 +48,7 @@ const sampleDosGame: LibraryGame = {
 describe('useConsoleEmulator', () => {
   afterEach(() => {
     mockLaunch.mockReset()
+    mockLoadEmulatorJsCore.mockReset()
     vi.restoreAllMocks()
   })
 
@@ -128,6 +135,148 @@ describe('useConsoleEmulator', () => {
     expect(api.isReady.value).toBe(false)
     expect(fakeInstance.exit).toHaveBeenCalledWith({ removeCanvas: false })
 
+    wrapper.unmount()
+  })
+
+  it('launches Amiga via EmulatorJS PUAE core loader and uses EmulatorJS hooks for controls and states', async () => {
+    const fakeJsBlob = new Blob(['export async function getEmscripten() {}'], {
+      type: 'application/javascript',
+    })
+    const fakeWasmBlob = new Blob([new Uint8Array([0, 97, 115, 109])], {
+      type: 'application/wasm',
+    })
+    mockLoadEmulatorJsCore.mockResolvedValue({ jsBlob: fakeJsBlob, wasmBlob: fakeWasmBlob })
+
+    const heap = new Uint8Array([0, 0, 11, 22, 33, 44])
+    const fsWrites: Record<string, Uint8Array> = {}
+    const loadStateFn = vi.fn().mockReturnValue(0)
+    const ejsMod = {
+      HEAPU8: heap,
+      FS: {
+        writeFile: vi.fn((path: string, data: Uint8Array) => {
+          fsWrites[path] = data
+        }),
+        unlink: vi.fn(),
+      },
+      cwrap: vi.fn((name: string) => {
+        if (name === 'save_state_info') return () => '4|2|1'
+        if (name === 'load_state') return loadStateFn
+        return vi.fn()
+      }),
+      _toggleMainLoop: vi.fn(),
+      _system_restart: vi.fn(),
+      _toggle_fastforward: vi.fn(),
+      _simulate_input: vi.fn(),
+      _save_state_info: vi.fn(),
+      _load_state: vi.fn(),
+    }
+
+    mockLaunch.mockResolvedValue({
+      exit: vi.fn(),
+      getEmscriptenModule: () => ejsMod,
+    })
+
+    let api!: ReturnType<typeof useConsoleEmulator>
+    const wrapper = await mountSuspended(
+      defineComponent({
+        setup() {
+          api = useConsoleEmulator()
+          return () => null
+        },
+      }),
+    )
+
+    const amigaGame: LibraryGame = {
+      ...sampleConsoleGame,
+      id: 'c'.repeat(64),
+      gameHash: 'c'.repeat(64),
+      title: 'Turrican',
+      fileName: 'Turrican.adf',
+      systemId: 'amiga',
+    }
+
+    const started = await api.start(
+      document.createElement('canvas'),
+      amigaGame,
+      new Uint8Array([0x44, 0x4f, 0x53, 0x00]),
+    )
+    expect(started).toBe(true)
+    expect(mockLoadEmulatorJsCore).toHaveBeenCalledWith('puae', expect.any(Object))
+
+    const launchArgs = mockLaunch.mock.calls[0]?.[0] as {
+      core: string
+      retroarchCoreConfig?: Record<string, string>
+      resolveCoreJs?: () => Promise<Blob>
+      resolveCoreWasm?: () => Promise<Blob>
+    }
+    expect(launchArgs.core).toBe('puae')
+    expect(launchArgs.retroarchCoreConfig?.puae_model).toBe('auto')
+    expect(await launchArgs.resolveCoreJs?.()).toBe(fakeJsBlob)
+    expect(await launchArgs.resolveCoreWasm?.()).toBe(fakeWasmBlob)
+
+    api.togglePause()
+    expect(ejsMod._toggleMainLoop).toHaveBeenCalledWith(0)
+    api.togglePause()
+    expect(ejsMod._toggleMainLoop).toHaveBeenCalledWith(1)
+
+    api.toggleFastForward()
+    expect(ejsMod._toggle_fastforward).toHaveBeenCalledWith(1)
+
+    api.pressButton('select', true)
+    expect(ejsMod._simulate_input).toHaveBeenCalledWith(0, 2, 1)
+
+    const state = await api.captureState()
+    expect(state?.data).toEqual(new Uint8Array([11, 22, 33, 44]))
+
+    const restored = await api.restoreState(new Uint8Array([55, 66]))
+    expect(restored).toBe(true)
+    expect(fsWrites['/gameslab-restore.state']).toEqual(new Uint8Array([55, 66]))
+    expect(loadStateFn).toHaveBeenCalledWith('/gameslab-restore.state', 0)
+
+    api.restart()
+    expect(ejsMod._system_restart).toHaveBeenCalledTimes(1)
+
+    await api.stop()
+    wrapper.unmount()
+  })
+
+  it('unpacks zipped PS1 CUE+BIN bundles into multi-file Nostalgist rom payload', async () => {
+    mockLaunch.mockResolvedValue({ exit: vi.fn() })
+
+    let api!: ReturnType<typeof useConsoleEmulator>
+    const wrapper = await mountSuspended(
+      defineComponent({
+        setup() {
+          api = useConsoleEmulator()
+          return () => null
+        },
+      }),
+    )
+
+    const ps1CueZip = zipSync({
+      'Rayman.cue': strToU8('FILE "Rayman.bin" BINARY\n'),
+      'Rayman.bin': new Uint8Array([1, 2, 3, 4]),
+    })
+    const ps1Game: LibraryGame = {
+      ...sampleConsoleGame,
+      id: 'e'.repeat(64),
+      gameHash: 'e'.repeat(64),
+      title: 'Rayman',
+      fileName: 'Rayman.zip',
+      systemId: 'ps1',
+    }
+
+    const started = await api.start(document.createElement('canvas'), ps1Game, ps1CueZip)
+    expect(started).toBe(true)
+    const launchArgs = mockLaunch.mock.calls[0]?.[0] as {
+      core: string
+      rom: Array<{ fileName: string; fileContent: Blob }>
+    }
+    expect(launchArgs.core).toBe('pcsx_rearmed')
+    expect(Array.isArray(launchArgs.rom)).toBe(true)
+    expect(launchArgs.rom.map((r) => r.fileName)).toEqual(['Rayman.cue', 'Rayman.bin'])
+
+    await api.stop()
     wrapper.unmount()
   })
 

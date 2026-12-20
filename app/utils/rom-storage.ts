@@ -159,10 +159,18 @@ export const importRomFile = async (
     throw new Error(`Le fichier « ${file.name} » est vide.`)
   }
 
-  const isZipFile = file.name.trim().toLowerCase().endsWith('.zip')
-  const isJsDosFile = file.name.trim().toLowerCase().endsWith('.jsdos')
+  const lowerFileName = file.name.trim().toLowerCase()
+  if (lowerFileName.endsWith('.cue')) {
+    throw new Error(
+      `Un fichier .cue seul ne contient que l'index des pistes : sélectionne « ${file.name} » avec son ou ses fichiers .bin ensemble (ou compresse-les dans un .zip, ou utilise un .chd).`,
+    )
+  }
+
+  const isZipFile = lowerFileName.endsWith('.zip')
+  const isJsDosFile = lowerFileName.endsWith('.jsdos')
 
   let targetFileName = file.name
+  let titleSourceName = file.name
   let bytes = new Uint8Array(await file.arrayBuffer())
   let systemId: SystemId | null = forcedSystemId ?? detectSystemFromFileName(file.name)
   let dosExecutable: string | undefined
@@ -179,7 +187,15 @@ export const importRomFile = async (
       ) {
         bytes = extractZipEntry(bytes, inspection.entryPath)
         targetFileName = inspection.entryName
+        titleSourceName = inspection.entryName
         systemId = forcedSystemId ?? inspection.systemId
+      } else if (isZipFile && inspection.kind === 'cue-bundle' && forcedSystemId !== 'dos') {
+        // Keep .cue + .bin tracks bundled inside the ZIP so they unpack together on launch
+        systemId = forcedSystemId ?? inspection.systemId
+        titleSourceName = inspection.cueFileName
+      } else if (isZipFile && inspection.kind === 'amiga-zip' && forcedSystemId !== 'dos') {
+        // Keep multi-disk (.adf/.dms/...) or WHDLoad (.slave) ZIPs intact so PUAE auto-mounts them
+        systemId = forcedSystemId ?? 'amiga'
       } else if (inspection.kind === 'dos-zip') {
         systemId = forcedSystemId ?? 'dos'
         dosExecutable = inspection.suggestedExecutable
@@ -236,7 +252,7 @@ export const importRomFile = async (
     : {
         id: gameHash,
         gameHash,
-        title: formatGameTitle(targetFileName),
+        title: formatGameTitle(titleSourceName),
         description: '',
         descriptionChecked: false,
         fileName: targetFileName,

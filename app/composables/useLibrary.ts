@@ -6,6 +6,7 @@ import type {
   StorageUsageEstimate,
   SystemId,
 } from '~/types/emulator'
+import { packageCueBundleAsZip, parseCueReferencedFiles } from '~/utils/dos-zip'
 import {
   deleteLibraryGame,
   getLibraryGame,
@@ -313,6 +314,55 @@ export const useLibrary = () => {
     rebuildMergedGames()
   }
 
+  const prepareBatchFiles = async (rawFiles: File[]): Promise<File[]> => {
+    const cueFiles = rawFiles.filter((f) => f.name.trim().toLowerCase().endsWith('.cue'))
+    if (cueFiles.length === 0) return rawFiles
+
+    const trackCandidates = rawFiles.filter((f) => /\.(bin|img|iso|wav|ogg)$/i.test(f.name.trim()))
+    if (trackCandidates.length === 0) return rawFiles
+
+    const consumed = new Set<File>()
+    const output: File[] = []
+
+    for (const cueFile of cueFiles) {
+      const cueText = await cueFile.text()
+      const referenced = new Set(parseCueReferencedFiles(cueText))
+
+      let matchedTracks = trackCandidates.filter(
+        (track) => !consumed.has(track) && referenced.has(track.name.trim().toLowerCase()),
+      )
+      if (matchedTracks.length === 0 && cueFiles.length === 1) {
+        matchedTracks = trackCandidates.filter((track) => !consumed.has(track))
+      }
+
+      if (matchedTracks.length > 0) {
+        consumed.add(cueFile)
+        const entries: Array<{ fileName: string; data: Uint8Array }> = [
+          { fileName: cueFile.name, data: new Uint8Array(await cueFile.arrayBuffer()) },
+        ]
+        for (const track of matchedTracks) {
+          consumed.add(track)
+          entries.push({
+            fileName: track.name,
+            data: new Uint8Array(await track.arrayBuffer()),
+          })
+        }
+        const zipped = packageCueBundleAsZip(entries)
+        const zipCopy = new Uint8Array(zipped.byteLength)
+        zipCopy.set(zipped)
+        const zipName = `${cueFile.name.replace(/\.cue$/i, '')}.zip`
+        output.push(new File([zipCopy], zipName, { type: 'application/zip' }))
+      }
+    }
+
+    for (const file of rawFiles) {
+      if (!consumed.has(file)) {
+        output.push(file)
+      }
+    }
+    return output
+  }
+
   const importFiles = async (
     files: FileList | File[],
     forcedSystemId?: SystemId,
@@ -322,7 +372,8 @@ export const useLibrary = () => {
     const errors: Array<{ fileName: string; message: string }> = []
 
     try {
-      for (const file of Array.from(files)) {
+      const preparedFiles = await prepareBatchFiles(Array.from(files))
+      for (const file of preparedFiles) {
         try {
           const game = await importRomFile(file, forcedSystemId)
           imported.push(game)
@@ -351,7 +402,9 @@ export const useLibrary = () => {
     try {
       const lower = file.name.trim().toLowerCase()
       const forcedSystemId: SystemId | undefined =
-        targetGame.systemId === 'dos' || targetGame.systemId === 'arcade'
+        targetGame.systemId === 'dos' ||
+        targetGame.systemId === 'arcade' ||
+        targetGame.systemId === 'amiga'
           ? targetGame.systemId
           : detectSystemFromFileName(file.name) || lower.endsWith('.zip')
             ? undefined

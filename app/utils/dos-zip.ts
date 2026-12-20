@@ -6,6 +6,10 @@ export const DOS_PROMPT_SENTINEL = '__DOS_PROMPT__'
 
 const DOS_EXECUTABLE_PATTERN = /\.(exe|bat|com)$/i
 const CD_IMAGE_PATTERN = /\.(iso|cue)$/i
+const CUE_FILE_PATTERN = /\.cue$/i
+const CUE_TRACK_PATTERN = /\.(bin|img|iso|wav|ogg)$/i
+const AMIGA_FLOPPY_PATTERN = /\.(adf|adz|dms|ipf|fdi)$/i
+const AMIGA_WHDLOAD_SLAVE_PATTERN = /\.slave$/i
 
 const UTILITY_EXECUTABLE_HINTS = [
   'setup',
@@ -55,6 +59,18 @@ export type ZipInspectionResult =
       entryPath: string
       entryName: string
       systemId: SystemId
+    }
+  | {
+      kind: 'cue-bundle'
+      cueEntryPath: string
+      cueFileName: string
+      trackCount: number
+      systemId: SystemId
+    }
+  | {
+      kind: 'amiga-zip'
+      diskCount: number
+      hasWhdloadSlave: boolean
     }
   | {
       kind: 'unknown'
@@ -187,7 +203,29 @@ export const inspectZipArchive = (
     }
   }
 
-  if (executables.length === 0 && !cdImagePath) {
+  if (executables.length === 0) {
+    const cueEntryPath = entries.find((entry) => CUE_FILE_PATTERN.test(entry))
+    const trackEntries = entries.filter((entry) => CUE_TRACK_PATTERN.test(entry))
+    if (cueEntryPath && trackEntries.length > 0) {
+      return {
+        kind: 'cue-bundle',
+        cueEntryPath,
+        cueFileName: cueEntryPath.split('/').pop() ?? cueEntryPath,
+        trackCount: trackEntries.length,
+        systemId: 'ps1',
+      }
+    }
+
+    const amigaDiskCount = entries.filter((entry) => AMIGA_FLOPPY_PATTERN.test(entry)).length
+    const hasWhdloadSlave = entries.some((entry) => AMIGA_WHDLOAD_SLAVE_PATTERN.test(entry))
+    if (amigaDiskCount >= 2 || hasWhdloadSlave) {
+      return {
+        kind: 'amiga-zip',
+        diskCount: amigaDiskCount,
+        hasWhdloadSlave,
+      }
+    }
+
     for (const entryPath of entries) {
       const entryName = entryPath.split('/').pop() ?? entryPath
       const detectedSystem = detectSystemFromFileName(entryName)
@@ -223,6 +261,54 @@ export const extractZipEntry = (zipBytes: Uint8Array, entryPath: string): Uint8A
     throw new Error(`Fichier « ${entryPath} » introuvable dans l'archive ZIP.`)
   }
   return data
+}
+
+export const extractCueBundleEntries = (
+  zipBytes: Uint8Array,
+): Array<{ fileName: string; data: Uint8Array }> => {
+  const unzipped = unzipSync(zipBytes, {
+    filter: (file) =>
+      isSafeZipEntry(file.name) &&
+      (CUE_FILE_PATTERN.test(file.name) || CUE_TRACK_PATTERN.test(file.name)),
+  })
+
+  const items: Array<{ fileName: string; data: Uint8Array; isCue: boolean }> = []
+  for (const [entryPath, data] of Object.entries(unzipped)) {
+    const fileName = entryPath.split('/').pop() ?? entryPath
+    items.push({
+      fileName,
+      data,
+      isCue: CUE_FILE_PATTERN.test(fileName),
+    })
+  }
+
+  // Nostalgist launches rom[0] and writes every entry into content/ — ensure the .cue sheet comes first.
+  items.sort((a, b) => Number(b.isCue) - Number(a.isCue) || a.fileName.localeCompare(b.fileName))
+  return items.map(({ fileName, data }) => ({ fileName, data }))
+}
+
+export const parseCueReferencedFiles = (cueText: string): string[] => {
+  const refs: string[] = []
+  const pattern = /^\s*FILE\s+(?:"([^"]+)"|(\S+))/gim
+  for (const match of cueText.matchAll(pattern)) {
+    const raw = (match[1] ?? match[2] ?? '').trim()
+    const base = raw.split(/[/\\]/).pop()
+    if (base) refs.push(base.toLowerCase())
+  }
+  return refs
+}
+
+export const packageCueBundleAsZip = (
+  entries: Array<{ fileName: string; data: Uint8Array }>,
+): Uint8Array => {
+  const archiveEntries: Record<string, Uint8Array> = {}
+  for (const { fileName, data } of entries) {
+    const cleanName = fileName.split(/[/\\]/).pop() ?? fileName
+    if (cleanName) {
+      archiveEntries[cleanName] = data
+    }
+  }
+  return zipSync(archiveEntries, { level: 0 })
 }
 
 export const buildDosboxConf = (input: string | DosboxConfOptions): string => {

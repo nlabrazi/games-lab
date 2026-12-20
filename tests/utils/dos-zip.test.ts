@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   buildDosboxConf,
   DOS_PROMPT_SENTINEL,
+  extractCueBundleEntries,
   extractZipEntry,
   inspectZipArchive,
+  packageCueBundleAsZip,
   packageDosZipAsJsDos,
+  parseCueReferencedFiles,
   prepareDosBundleBytes,
   rankDosExecutables,
 } from '../../app/utils/dos-zip'
@@ -64,6 +67,71 @@ describe('dos-zip inspection and bundling', () => {
 
     const extracted = extractZipEntry(zippedGba, inspection.entryPath)
     expect(extracted).toEqual(romBytes)
+  })
+
+  it('preserves multi-disk and WHDLoad Amiga ZIP archives intact for PUAE', () => {
+    const multiDiskZip = zipSync({
+      'Turrican (Disk 1).adf': new Uint8Array([1, 2, 3]),
+      'Turrican (Disk 2).adf': new Uint8Array([4, 5, 6]),
+    })
+    const multiResult = inspectZipArchive(multiDiskZip, 'turrican.zip')
+    expect(multiResult).toEqual({
+      kind: 'amiga-zip',
+      diskCount: 2,
+      hasWhdloadSlave: false,
+    })
+
+    const whdloadZip = zipSync({
+      'ShadowOfTheBeast/ShadowOfTheBeast.slave': new Uint8Array([7, 8]),
+      'ShadowOfTheBeast/ShadowOfTheBeast.info': new Uint8Array([9]),
+    })
+    const whdResult = inspectZipArchive(whdloadZip, 'sotb-whdload.zip')
+    expect(whdResult).toEqual({
+      kind: 'amiga-zip',
+      diskCount: 0,
+      hasWhdloadSlave: true,
+    })
+
+    const singleDiskZip = zipSync({
+      'Lemmings.adf': new Uint8Array([10, 11]),
+    })
+    const singleResult = inspectZipArchive(singleDiskZip, 'lemmings.zip')
+    expect(singleResult.kind).toBe('console-rom')
+    if (singleResult.kind === 'console-rom') {
+      expect(singleResult.systemId).toBe('amiga')
+    }
+  })
+
+  it('detects CUE+BIN PS1 ZIP bundles without misclassifying as MS-DOS and extracts CUE first', () => {
+    const cueContent =
+      'FILE "Rayman (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE "Rayman (Track 2).bin" BINARY\n'
+    expect(parseCueReferencedFiles(cueContent)).toEqual([
+      'rayman (track 1).bin',
+      'rayman (track 2).bin',
+    ])
+
+    const bundled = packageCueBundleAsZip([
+      { fileName: 'Rayman (Track 2).bin', data: new Uint8Array([2, 2]) },
+      { fileName: 'Rayman.cue', data: strToU8(cueContent) },
+      { fileName: 'Rayman (Track 1).bin', data: new Uint8Array([1, 1]) },
+    ])
+
+    const inspected = inspectZipArchive(bundled, 'rayman.zip')
+    expect(inspected).toEqual({
+      kind: 'cue-bundle',
+      cueEntryPath: 'Rayman.cue',
+      cueFileName: 'Rayman.cue',
+      trackCount: 2,
+      systemId: 'ps1',
+    })
+
+    const extracted = extractCueBundleEntries(bundled)
+    expect(extracted[0]?.fileName).toBe('Rayman.cue')
+    expect(extracted.map((e) => e.fileName)).toEqual([
+      'Rayman.cue',
+      'Rayman (Track 1).bin',
+      'Rayman (Track 2).bin',
+    ])
   })
 
   it('generates subdir cd commands when executable lives in a nested folder', () => {
