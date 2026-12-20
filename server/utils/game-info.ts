@@ -19,6 +19,7 @@ const SYSTEM_KEYWORDS: Record<string, string> = {
   wswan: 'WonderSwan',
   lynx: 'Atari Lynx',
   arcade: 'Arcade',
+  amiga: 'Amiga',
   dos: 'MS-DOS',
 }
 

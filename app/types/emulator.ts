@@ -14,11 +14,14 @@ export type SystemId =
   | 'wswan'
   | 'lynx'
   | 'arcade'
+  | 'amiga'
   | 'dos'
 
 export type ChannelId = 'all' | SystemId
 
 export type EngineKind = 'libretro' | 'jsdos'
+
+export type LibretroCoreSource = 'nostalgist' | 'emulatorjs'
 
 export type GamepadLayout =
   | 'handheld-2'
@@ -66,6 +69,8 @@ export interface SystemDefinition extends ChannelTheme {
   id: SystemId
   engine: EngineKind
   coreName?: string
+  coreSource?: LibretroCoreSource
+  coreOptions?: Record<string, string>
   extensions: readonly string[]
   aspectRatio: string
   gamepadLayout: GamepadLayout

@@ -24,6 +24,7 @@ const ALLOWED_SYSTEM_IDS = new Set([
   'wswan',
   'lynx',
   'arcade',
+  'amiga',
   'dos',
 ])
 
