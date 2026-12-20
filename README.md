@@ -52,8 +52,7 @@
 ## 🚀 Roadmap (Next Milestones)
 
 - Stronger game tiles & unified community metadata source (**ScreenScraper** by ROM hash for FR boxarts/synopses or **IGDB** via `.env` API keys — cover, synopsis, genre, release year)
-- Experimental lightweight Windows 95 / pre-XP PC support (`.img` / `.vhd` in OPFS + `COOP`/`COEP`) and `ScummVM`
-- Optional Authentik OIDC auth replacing the `.env` password for multi-user cloud history & saves
+- Experimental `ScummVM` support (point-and-click adventures)
 
 ---
 
