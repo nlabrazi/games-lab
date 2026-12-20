@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Commodore Amiga (`puae`) Support + Client-Side `.ipf` Decoder (17 Systems Total)**:
+  - Added **Commodore Amiga** (`AMI` channel, hardware-colored Amiga 500 + Boing Ball SVG icon, Workbench/Boing Ball CRT ambient theme) supporting `.adf`, `.adz`, `.dms`, `.ipf`, `.hdf`, `.hdz`, `.lha` (WHDLoad), `.uae`, `.fdi`, and preserved multi-disk / WHDLoad `.zip` archives
+  - Added pure-TypeScript clean-room SPS/CAPS `.ipf` decoder (`ipf-decoder.ts`, BSD-3-Clause algorithm) converting `.ipf` and multi-disk `.ipf` ZIPs on-the-fly into native `UAE-1ADF` (uniform MFM + weak bits) or `FDI 2.0` low-level pulse streams (variable-density Copylock/Speedlock timing + weak bits) without needing native `capsimg.so` in WebAssembly
+  - Added client-side EmulatorJS 7z WASM core adapter (`emulatorjs-core.ts`) bridging `@emulatorjs/core-puae@4.2.3` cleanly into Nostalgist with built-in AROS fallback, optional local OPFS Kickstart BIOS (`kick34005.A500`, `kick40063.A600`, `kick40068.A1200`), 2× floppy speed, auto-crop, and minimal floppy drive status bar
+- **PS1 `.cue` + `.bin` Multi-Track Support & CRT Hub Ambience Fix**:
+  - Supported importing `.cue` + companion `.bin` track files together (auto-bundled in memory as a single local game) or zipped `.cue`/`.bin` archives without misclassifying them as MS-DOS, unpacking all tracks cleanly for `pcsx_rearmed`
+  - Made the CRT TV lounge backdrop translucent so the animated Starfield blends cleanly with the dynamic per-console ambient lighting
+
+## [v1.1.0] - 2026-12-19
+
+### Added
+
 - **Retro CRT TV Lounge & Console Channels**:
   - Interactive console channel shelf (`AV-0` Multi-Consoles, `CH-01`..`CH-08` consoles, `VGA` MS-DOS) with custom vector console silhouettes, single-row horizontal scroll with edge fade affordances, and full keyboard arrow navigation
   - Vintage CRT television stage (`RetroTvStage`) with dynamic per-console living-room ambient lighting (`in oklab`), channel zapper (`CH ▲/▼`), scanline toggle, brief channel-zap transition (respecting `prefers-reduced-motion`), and direct drag-and-drop onto the TV screen
