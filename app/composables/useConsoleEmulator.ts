@@ -1,9 +1,10 @@
 import { unzipSync } from 'fflate'
 import type { Nostalgist } from 'nostalgist'
 import { ref } from 'vue'
+import { useCloudAuth } from '~/composables/useCloudAuth'
 import { getSystemDefinition } from '~/data/systems'
 import type { LibraryGame } from '~/types/emulator'
-import { readBiosBinariesForSystem } from '~/utils/bios-storage'
+import { loadMergedBiosBinariesForSystem } from '~/utils/bios-storage'
 import { extractCueBundleEntries, inspectZipArchive } from '~/utils/dos-zip'
 import { loadEmulatorJsCore } from '~/utils/emulatorjs-core'
 import { convertIpfEntriesInZip, convertIpfToPlayableDisk, isIpfBytes } from '~/utils/ipf-decoder'
@@ -64,6 +65,7 @@ const toUint8Array = async (blob: Blob): Promise<Uint8Array> =>
 
 export const useConsoleEmulator = () => {
   const config = useRuntimeConfig()
+  const { authenticated: cloudAuthenticated } = useCloudAuth()
   const isLoading = ref(false)
   const isReady = ref(false)
   const isPaused = ref(false)
@@ -201,12 +203,15 @@ export const useConsoleEmulator = () => {
             })()
           : undefined
 
-      const localBiosFiles = system.biosSpec
-        ? await readBiosBinariesForSystem(game.systemId).catch(() => [])
-        : []
+      const shouldCheckBios = Boolean(system.biosSpec || cloudAuthenticated.value)
+      const biosLoad = shouldCheckBios
+        ? await loadMergedBiosBinariesForSystem(game.systemId, {
+            includeServerBios: cloudAuthenticated.value,
+          }).catch(() => ({ files: [], localCount: 0, serverCount: 0 }))
+        : { files: [], localCount: 0, serverCount: 0 }
       const biosPayload =
-        localBiosFiles.length > 0
-          ? localBiosFiles.map(({ fileName, data }) => {
+        biosLoad.files.length > 0
+          ? biosLoad.files.map(({ fileName, data }) => {
               const copy = new Uint8Array(data.byteLength)
               copy.set(data)
               return {

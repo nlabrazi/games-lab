@@ -3,10 +3,12 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
+import { useCloudAuth } from '../../app/composables/useCloudAuth'
 import { useConsoleEmulator } from '../../app/composables/useConsoleEmulator'
 import { useDosEmulator } from '../../app/composables/useDosEmulator'
 import { useGamepad } from '../../app/composables/useGamepad'
 import type { LibraryGame } from '../../app/types/emulator'
+import { clearServerBiosMemoryCache } from '../../app/utils/bios-storage'
 import { GAMES_LAB_DB_NAME } from '../../app/utils/rom-storage'
 
 const mockLaunch = vi.fn()
@@ -47,6 +49,7 @@ const sampleDosGame: LibraryGame = {
 
 describe('useConsoleEmulator', () => {
   afterEach(() => {
+    clearServerBiosMemoryCache()
     mockLaunch.mockReset()
     mockLoadEmulatorJsCore.mockReset()
     vi.restoreAllMocks()
@@ -236,6 +239,81 @@ describe('useConsoleEmulator', () => {
     api.restart()
     expect(ejsMod._system_restart).toHaveBeenCalledTimes(1)
 
+    await api.stop()
+    wrapper.unmount()
+  })
+
+  it('automatically injects private server BIOS into Nostalgist when cloud session is authenticated', async () => {
+    const fakeJsBlob = new Blob(['export async function getEmscripten() {}'], {
+      type: 'application/javascript',
+    })
+    const fakeWasmBlob = new Blob([new Uint8Array([0, 97, 115, 109])], {
+      type: 'application/wasm',
+    })
+    mockLoadEmulatorJsCore.mockResolvedValue({ jsBlob: fakeJsBlob, wasmBlob: fakeWasmBlob })
+    mockLaunch.mockResolvedValue({ exit: vi.fn() })
+
+    const kickBytes = new Uint8Array([0x11, 0x14, 0x4e, 0xf9])
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/bios/amiga') {
+        return new Response(
+          JSON.stringify({
+            systemId: 'amiga',
+            files: [
+              {
+                fileName: 'kick34005.A500',
+                label: 'Kickstart 1.3 (Amiga 500)',
+                sizeBytes: kickBytes.byteLength,
+                md5: '82a21c1890cae844b3df741f2762d48d',
+                transformed: 'dedoubled-256k',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      if (url === '/api/bios/amiga/kick34005.A500') {
+        return new Response(kickBytes, { status: 200 })
+      }
+      return new Response('Not found', { status: 404 })
+    })
+
+    let api!: ReturnType<typeof useConsoleEmulator>
+    let auth!: ReturnType<typeof useCloudAuth>
+    const wrapper = await mountSuspended(
+      defineComponent({
+        setup() {
+          auth = useCloudAuth()
+          auth.authenticated.value = true
+          api = useConsoleEmulator()
+          return () => null
+        },
+      }),
+    )
+
+    const amigaGame: LibraryGame = {
+      ...sampleConsoleGame,
+      id: 'd'.repeat(64),
+      gameHash: 'd'.repeat(64),
+      title: 'Shadow of the Beast',
+      fileName: 'Beast.adf',
+      systemId: 'amiga',
+    }
+
+    const started = await api.start(
+      document.createElement('canvas'),
+      amigaGame,
+      new Uint8Array([0x44, 0x4f, 0x53, 0x00]),
+    )
+    expect(started).toBe(true)
+
+    const launchArgs = mockLaunch.mock.calls[0]?.[0] as {
+      bios?: Array<{ fileName: string; fileContent: Blob }>
+    }
+    expect(launchArgs.bios?.map((b) => b.fileName)).toEqual(['kick34005.A500'])
+
+    auth.authenticated.value = false
     await api.stop()
     wrapper.unmount()
   })

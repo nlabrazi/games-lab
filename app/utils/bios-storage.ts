@@ -202,3 +202,112 @@ export const deleteBiosFile = async (systemId: SystemId, fileName: string): Prom
     withStore(BIOS_STORE, 'readwrite', (store) => store.delete(makeBiosId(systemId, cleanName))),
   ])
 }
+
+export interface ServerBiosSummary {
+  fileName: string
+  label: string
+  sizeBytes: number
+  md5: string
+  transformed: 'none' | 'dedoubled-256k' | 'stripped-512b-header'
+}
+
+const serverBiosBinaryCache = new Map<string, Uint8Array>()
+
+export const clearServerBiosMemoryCache = () => {
+  serverBiosBinaryCache.clear()
+}
+
+export const listServerBiosForSystem = async (
+  systemId: SystemId,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ServerBiosSummary[]> => {
+  if (import.meta.server) return []
+  try {
+    const response = await fetchImpl(`/api/bios/${encodeURIComponent(systemId)}`, {
+      cache: 'no-store',
+    })
+    if (!response.ok) return []
+    const payload = (await response.json()) as { files?: ServerBiosSummary[] }
+    return Array.isArray(payload.files) ? payload.files : []
+  } catch {
+    return []
+  }
+}
+
+export const fetchServerBiosBinariesForSystem = async (
+  systemId: SystemId,
+  options: {
+    skipFileNames?: ReadonlySet<string>
+    fetchImpl?: typeof fetch
+  } = {},
+): Promise<Array<{ fileName: string; data: Uint8Array }>> => {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const entries = await listServerBiosForSystem(systemId, fetchImpl)
+  if (entries.length === 0) return []
+
+  const loaded: Array<{ fileName: string; data: Uint8Array }> = []
+  for (const entry of entries) {
+    if (options.skipFileNames?.has(entry.fileName)) continue
+
+    const cacheKey = `${systemId}:${entry.fileName}:${entry.md5}`
+    const cached = serverBiosBinaryCache.get(cacheKey)
+    if (cached) {
+      loaded.push({ fileName: entry.fileName, data: cached })
+      continue
+    }
+
+    try {
+      const response = await fetchImpl(
+        `/api/bios/${encodeURIComponent(systemId)}/${encodeURIComponent(entry.fileName)}`,
+        { cache: 'no-store' },
+      )
+      if (!response.ok) continue
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (bytes.byteLength === 0) continue
+      serverBiosBinaryCache.set(cacheKey, bytes)
+      loaded.push({ fileName: entry.fileName, data: bytes })
+    } catch {
+      // Skip individual download failure and continue with remaining BIOS files
+    }
+  }
+
+  return loaded
+}
+
+export const loadMergedBiosBinariesForSystem = async (
+  systemId: SystemId,
+  options: {
+    includeServerBios: boolean
+    fetchImpl?: typeof fetch
+  },
+): Promise<{
+  files: Array<{ fileName: string; data: Uint8Array }>
+  localCount: number
+  serverCount: number
+}> => {
+  const localFiles = await readBiosBinariesForSystem(systemId).catch(() => [])
+  const merged = new Map<string, Uint8Array>()
+  for (const item of localFiles) {
+    merged.set(item.fileName, item.data)
+  }
+
+  let serverCount = 0
+  if (options.includeServerBios) {
+    const serverFiles = await fetchServerBiosBinariesForSystem(systemId, {
+      skipFileNames: new Set(merged.keys()),
+      fetchImpl: options.fetchImpl,
+    }).catch(() => [])
+    for (const item of serverFiles) {
+      if (!merged.has(item.fileName)) {
+        merged.set(item.fileName, item.data)
+        serverCount++
+      }
+    }
+  }
+
+  return {
+    files: Array.from(merged.entries()).map(([fileName, data]) => ({ fileName, data })),
+    localCount: localFiles.length,
+    serverCount,
+  }
+}
