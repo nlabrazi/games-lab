@@ -18,9 +18,9 @@
   - **Portrait handheld dock** (game viewport on top with zero overlap, draggable multi-touch D-pad with diagonals, adaptive face/shoulder buttons per console, haptic feedback, quick save/load & ×2 fast-forward).
   - **Landscape overlay** for full-screen play.
   - **Gamepad API auto-detection**: Touch controls automatically hide when a Bluetooth/USB controller is connected.
-- 💾 **Lightweight Local & Password-Protected Cloud Saves**:
-  - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, and 1-click export/import.
-  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`) and lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes) between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, `409` conflict detection, and 1-click local ROM relinking on new devices.
+- 💾 **Lightweight Local & Password-Protected Cloud Saves + Private Server BIOS**:
+  - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, 1-click export/import, and local OPFS BIOS files (auto-normalized by MD5).
+  - **Cloud Sync & Private BIOS (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`), lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes), and private server-mounted BIOS files (`/api/bios/*` from `NUXT_BIOS_DIR`, `private, no-store`, strict MD5/allowlist matching, with automatic `Local OPFS > Private Server > AROS/HLE` fallback) between PC and smartphone.
 - 🧱 **Shared Platform Stack**: Extends `@nlabrazi/nuxt-layer` (Umami analytics & `GET /api/health`), `@nlabrazi/config-biome`, `@nlabrazi/config-vitest` (70% line coverage threshold), `@nlabrazi/config-playwright`, multi-stage non-root Docker build published to GHCR via Jenkins (`nabster-ci`), and Renovate.
 
 ---
@@ -64,7 +64,8 @@ Environment variables (see `.env.example`):
 | Variable | Default (Dev / Prod) | Description |
 | :--- | :--- | :--- |
 | `NUXT_SAVES_DIR` | `local/saves` / `data/saves` | Server directory storing synced cloud saves (fallback: `DOS_SAVES_DIR`) |
-| `NUXT_SYNC_PASSWORD` | *(empty — disabled)* | Password unlocking `/api/saves/*` cloud sync (fail-closed `503` if unset) |
+| `NUXT_BIOS_DIR` | `local/bios` / `data/bios` | Private server BIOS directory mounted read-only (`:ro`), never exposed publicly |
+| `NUXT_SYNC_PASSWORD` | *(empty — disabled)* | Password unlocking `/api/saves/*`, `/api/library`, and `/api/bios/*` (fail-closed `503` if unset) |
 | `NUXT_SESSION_SECRET` | *(derived if unset)* | Optional dedicated HMAC-SHA256 key for `HttpOnly` sync session cookies |
 | `NUXT_PUBLIC_LIBRETRO_CORES_BASE_URL` | *(Nostalgist pinned CDN)* | Optional base URL to self-host Libretro WASM cores |
 | `NUXT_PUBLIC_JS_DOS_SCRIPT_URL` | `https://v8.js-dos.com/latest/js-dos.js` | `js-dos` v8 script URL |

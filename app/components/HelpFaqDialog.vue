@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
           <strong>Games Lab</strong> est ton hub rétro-gaming personnel dans le navigateur pour rejouer à tes vieux jeux
           <strong>consoles &amp; arcade (GB, GBC, GBA, SNES, NES, Mega Drive, Master System, Game Gear, Sega 32X, PlayStation 1, PC Engine, Neo Geo Pocket, WonderSwan, Atari Lynx, Arcade FBNeo)</strong>,
           <strong>Commodore Amiga (.adf, .ipf, .lha, .hdf, .zip)</strong> et
-          <strong>MS-DOS (.jsdos ou .zip bruts)</strong> sur PC comme sur smartphone — sans rien installer et sans héberger tes ROMs ni tes BIOS sur un serveur.
+          <strong>MS-DOS (.jsdos ou .zip bruts)</strong> sur PC comme sur smartphone — sans rien installer et sans jamais héberger tes ROMs (les BIOS restent locaux en OPFS ou optionnellement privés derrière ton mot de passe serveur).
         </p>
       </section>
 

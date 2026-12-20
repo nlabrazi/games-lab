@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Commodore Amiga (`puae`) Support + Client-Side `.ipf` Decoder (17 Systems Total)**:
+- **Commodore Amiga (`puae`) Support + Client-Side `.ipf` Decoder + Private VPS BIOS Sync (17 Systems Total)**:
   - Added **Commodore Amiga** (`AMI` channel, hardware-colored Amiga 500 + Boing Ball SVG icon, Workbench/Boing Ball CRT ambient theme) supporting `.adf`, `.adz`, `.dms`, `.ipf`, `.hdf`, `.hdz`, `.lha` (WHDLoad), `.uae`, `.fdi`, and preserved multi-disk / WHDLoad `.zip` archives
   - Added pure-TypeScript clean-room SPS/CAPS `.ipf` decoder (`ipf-decoder.ts`, BSD-3-Clause algorithm) converting `.ipf` and multi-disk `.ipf` ZIPs on-the-fly into native `UAE-1ADF` (uniform MFM + weak bits) or `FDI 2.0` low-level pulse streams (variable-density Copylock/Speedlock timing + weak bits) without needing native `capsimg.so` in WebAssembly
-  - Added client-side EmulatorJS 7z WASM core adapter (`emulatorjs-core.ts`) bridging `@emulatorjs/core-puae@4.2.3` cleanly into Nostalgist with built-in AROS fallback, optional local OPFS Kickstart BIOS (`kick34005.A500`, `kick40063.A600`, `kick40068.A1200`), 2× floppy speed, auto-crop, and minimal floppy drive status bar
+  - Added client-side EmulatorJS 7z WASM core adapter (`emulatorjs-core.ts`) bridging `@emulatorjs/core-puae@4.2.3` cleanly into Nostalgist with built-in AROS fallback, 2× floppy speed, auto-crop, and minimal floppy drive status bar
+  - Added shared MD5-based BIOS normalizer (`shared/utils/bios-normalizer.ts`) that automatically de-doubles mirrored 512 KB Amiga Kickstart dumps into 256 KB canonical ROMs (`kick34005.A500`, `kick33180.A500`), strips 512-byte PCE copier headers (`syscard3.pce`), and maps PS1/Lynx/GBA/GBC/Game Gear/FBNeo BIOS files to exact Libretro filenames (for both local OPFS imports and private server scanning)
+  - Added fail-closed private server BIOS API (`GET /api/bios/:systemId` & `GET /api/bios/:systemId/:fileName`, protected by `NUXT_SYNC_PASSWORD` + `private, no-store` headers, strict allowlist, zero path traversal) reading from `NUXT_BIOS_DIR` (`local/bios` dev / `data/bios` prod volume `:ro`) with automatic priority `Local OPFS > Private Server BIOS > Built-in AROS/HLE fallback`
 - **PS1 `.cue` + `.bin` Multi-Track Support & CRT Hub Ambience Fix**:
   - Supported importing `.cue` + companion `.bin` track files together (auto-bundled in memory as a single local game) or zipped `.cue`/`.bin` archives without misclassifying them as MS-DOS, unpacking all tracks cleanly for `pcsx_rearmed`
   - Made the CRT TV lounge backdrop translucent so the animated Starfield blends cleanly with the dynamic per-console ambient lighting

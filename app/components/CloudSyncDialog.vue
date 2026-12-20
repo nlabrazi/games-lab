@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
             Sync Cloud
           </h1>
           <p class="mt-1 text-sm text-slate-300">
-            Accède à ton historique de bibliothèque et synchronise tes sauvegardes entre PC et smartphone — sans jamais héberger tes ROMs.
+            Accède à ton historique de bibliothèque, à tes BIOS privés serveur et synchronise tes sauvegardes entre PC et smartphone — sans jamais héberger tes ROMs.
           </p>
         </div>
         <button
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
           <span class="h-3 w-3 shrink-0 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400" aria-hidden="true" />
           <div class="text-sm">
             <p class="font-semibold text-emerald-300">Session cloud déverrouillée</p>
-            <p class="text-slate-300">Ton historique de jeux et tes sauvegardes (SRAM, save states, DOS) sont synchronisés.</p>
+            <p class="text-slate-300">Ton historique, tes sauvegardes (SRAM, save states, DOS) et tes BIOS privés serveur sont actifs.</p>
           </div>
         </div>
 
