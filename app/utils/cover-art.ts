@@ -30,6 +30,11 @@ export const buildLibretroBoxartCandidates = (
   if (cleanTitle) {
     if (systemId === 'dos') {
       nameCandidates.add(cleanTitle)
+    } else if (systemId === 'amiga') {
+      nameCandidates.add(cleanTitle)
+      for (const suffix of REGION_SUFFIXES) {
+        nameCandidates.add(`${cleanTitle} ${suffix}`)
+      }
     } else {
       for (const suffix of REGION_SUFFIXES) {
         nameCandidates.add(`${cleanTitle} ${suffix}`)

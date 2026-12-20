@@ -1,3 +1,5 @@
+import { clearServerBiosMemoryCache } from '~/utils/bios-storage'
+
 interface AuthSessionResponse {
   configured: boolean
   authenticated: boolean
@@ -74,6 +76,7 @@ export const useCloudAuth = () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' })
     } finally {
+      clearServerBiosMemoryCache()
       authenticated.value = false
       isLoading.value = false
     }

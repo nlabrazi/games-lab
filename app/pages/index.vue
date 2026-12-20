@@ -9,7 +9,13 @@ import {
   getSystemDefinition,
 } from '~/data/systems'
 import type { ChannelId, LibraryGame, LocalBiosRecord, SystemId } from '~/types/emulator'
-import { deleteBiosFile, importBiosFile, listBiosForSystem } from '~/utils/bios-storage'
+import {
+  deleteBiosFile,
+  importBiosFile,
+  listBiosForSystem,
+  listServerBiosForSystem,
+  type ServerBiosSummary,
+} from '~/utils/bios-storage'
 import { formatBytes } from '~/utils/game-hash'
 
 const {
@@ -46,13 +52,26 @@ const relinkInputRef = ref<HTMLInputElement | null>(null)
 const biosInputRef = ref<HTMLInputElement | null>(null)
 const pendingRelinkGame = ref<LibraryGame | null>(null)
 const activeSystemBios = ref<LocalBiosRecord[]>([])
+const activeServerBios = ref<ServerBiosSummary[]>([])
+
+const activeServerOnlyBios = computed(() => {
+  const localNames = new Set(activeSystemBios.value.map((b) => b.fileName))
+  return activeServerBios.value.filter((b) => !localNames.has(b.fileName))
+})
 
 const refreshActiveBios = async () => {
-  if (import.meta.server || !activeSystemDef.value?.biosSpec) {
+  if (import.meta.server || !activeSystemDef.value) {
     activeSystemBios.value = []
+    activeServerBios.value = []
     return
   }
-  activeSystemBios.value = await listBiosForSystem(activeSystemDef.value.id).catch(() => [])
+  const sysId = activeSystemDef.value.id
+  const [localList, serverList] = await Promise.all([
+    activeSystemDef.value.biosSpec ? listBiosForSystem(sysId).catch(() => []) : Promise.resolve([]),
+    authenticated.value ? listServerBiosForSystem(sysId).catch(() => []) : Promise.resolve([]),
+  ])
+  activeSystemBios.value = localList
+  activeServerBios.value = serverList
 }
 
 const handleImportBiosChange = async (event: Event) => {
@@ -158,9 +177,13 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
     forcedSystemId ??
     (selectedChannel.value === 'arcade'
       ? 'arcade'
-      : selectedChannel.value === 'dos' && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
-        ? 'dos'
-        : undefined)
+      : selectedChannel.value === 'amiga' &&
+          files.every((f) => /\.(zip|chd|iso|cue)$/i.test(f.name.trim()))
+        ? 'amiga'
+        : selectedChannel.value === 'dos' &&
+            files.every((f) => f.name.toLowerCase().endsWith('.zip'))
+          ? 'dos'
+          : undefined)
 
   const result = await importFiles(files, effectiveForced)
   if (result.imported.length > 0) {
@@ -261,11 +284,16 @@ watch(selectedChannel, () => {
   void refreshActiveBios()
 })
 
+watch(authenticated, () => {
+  void refreshActiveBios()
+})
+
 onMounted(async () => {
   await Promise.all([refreshLibrary(), refreshSession()])
   if (authenticated.value) {
     await syncCloudLibrary()
   }
+  await refreshActiveBios()
 })
 </script>
 
@@ -436,12 +464,13 @@ onMounted(async () => {
         @update:search-query="searchQuery = $event"
         @drop-files="handleImportFiles"
       >
-        <!-- Optional local OPFS BIOS bar (only shown on consoles that support BIOS: PS1, Lynx, Arcade) -->
+        <!-- BIOS bar: shows local OPFS BIOS + private server BIOS (when authenticated) + fallback hint -->
         <div
-          v-if="activeSystemDef?.biosSpec"
+          v-if="activeSystemDef && (activeSystemDef.biosSpec || activeServerOnlyBios.length > 0)"
           class="mb-5 flex flex-col gap-2.5 rounded-xl border border-slate-700/70 bg-dark/65 px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
         >
           <input
+            v-if="activeSystemDef.biosSpec"
             ref="biosInputRef"
             type="file"
             multiple
@@ -452,15 +481,26 @@ onMounted(async () => {
           />
           <div class="min-w-0 space-y-1">
             <p class="font-semibold text-slate-100">
-              🧩 {{ activeSystemDef.biosSpec.label }}
+              🧩 {{ activeSystemDef.biosSpec?.label ?? `BIOS ${activeSystemDef.name} (serveur privé)` }}
               <span v-if="activeSystemBios.length > 0" class="ml-1.5 text-emerald-300">
                 ({{ activeSystemBios.length }} local)
               </span>
+              <span v-if="activeServerOnlyBios.length > 0" class="ml-1.5 text-neon-cyan">
+                ({{ activeServerOnlyBios.length }} cloud privé)
+              </span>
             </p>
             <p class="text-slate-400">
-              {{ activeSystemDef.biosSpec.hint }}
+              <template v-if="activeServerOnlyBios.length > 0">
+                BIOS privés du serveur actifs automatiquement sur cet appareil (les fichiers locaux OPFS restent prioritaires).
+              </template>
+              <template v-else-if="activeSystemDef.biosSpec">
+                {{ activeSystemDef.biosSpec.hint }}
+              </template>
             </p>
-            <div v-if="activeSystemBios.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+            <div
+              v-if="activeSystemBios.length > 0 || activeServerOnlyBios.length > 0"
+              class="flex flex-wrap gap-1.5 pt-1"
+            >
               <span
                 v-for="bios in activeSystemBios"
                 :key="bios.id"
@@ -476,16 +516,36 @@ onMounted(async () => {
                   ✕
                 </button>
               </span>
+              <span
+                v-for="bios in activeServerOnlyBios"
+                :key="`server:${bios.fileName}`"
+                class="inline-flex items-center gap-1 rounded-md border border-neon-cyan/40 bg-neon-cyan/10 px-2 py-0.5 font-mono text-[11px] text-neon-cyan"
+                :title="bios.label"
+              >
+                <span aria-hidden="true">☁️</span>
+                <span>{{ bios.fileName }}</span>
+              </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            class="retro-btn-secondary shrink-0 px-3 py-1.5 text-xs"
-            @click="biosInputRef?.click()"
-          >
-            + Importer BIOS local
-          </button>
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              v-if="configured && !authenticated"
+              type="button"
+              class="retro-btn-secondary border-neon-cyan/40 px-3 py-1.5 text-xs text-neon-cyan"
+              @click="cloudDialogOpen = true"
+            >
+              ☁️ Déverrouiller BIOS VPS
+            </button>
+            <button
+              v-if="activeSystemDef.biosSpec"
+              type="button"
+              class="retro-btn-secondary px-3 py-1.5 text-xs"
+              @click="biosInputRef?.click()"
+            >
+              + Importer BIOS local
+            </button>
+          </div>
         </div>
 
         <!-- Quick Resume strip inside the TV when a last-played game exists -->
@@ -713,19 +773,24 @@ onMounted(async () => {
 .lounge-room-bg {
   background:
     radial-gradient(
-      ellipse 80% 55% at 50% 18%,
-      color-mix(in oklab, var(--room-accent) 18%, transparent),
-      transparent 70%
+      ellipse 80% 58% at 50% 16%,
+      color-mix(in oklab, var(--room-accent) 28%, transparent),
+      transparent 68%
     ),
     radial-gradient(
-      ellipse 65% 50% at 85% 82%,
-      color-mix(in oklab, var(--room-glow) 13%, transparent),
-      transparent 68%
+      ellipse 68% 54% at 86% 82%,
+      color-mix(in oklab, var(--room-glow) 22%, transparent),
+      transparent 66%
+    ),
+    radial-gradient(
+      ellipse 60% 45% at 14% 78%,
+      color-mix(in oklab, var(--room-accent) 14%, transparent),
+      transparent 65%
     ),
     linear-gradient(
       180deg var(--in-oklab),
-      color-mix(in oklab, var(--room-ambient) 68%, #070a14) 0%,
-      #070a14 100%
+      color-mix(in oklab, var(--room-ambient) 56%, transparent) 0%,
+      rgba(7, 10, 20, 0.42) 100%
     );
 }
 

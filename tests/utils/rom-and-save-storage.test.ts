@@ -82,12 +82,27 @@ describe('rom-storage & save-store', () => {
     expect(await listLocalSavesForGame(game.gameHash)).toHaveLength(0)
   })
 
-  it('rejects unsupported file formats and empty files on import', async () => {
+  it('rejects unsupported file formats, standalone .cue, and empty files on import', async () => {
     const unknown = new File([new Uint8Array([1, 2])], 'notes.pdf')
     await expect(importRomFile(unknown)).rejects.toThrow(/Format non reconnu/)
 
+    const loneCue = new File([strToU8('FILE "game.bin" BINARY')], 'game.cue')
+    await expect(importRomFile(loneCue)).rejects.toThrow(/\.bin/)
+
     const empty = new File([], 'empty.gba')
     await expect(importRomFile(empty)).rejects.toThrow(/vide/)
+  })
+
+  it('imports zipped PS1 CUE+BIN bundles intact as a single PS1 entry', async () => {
+    const cueZip = zipSync({
+      'Crash Bandicoot (Europe).cue': strToU8('FILE "Crash Bandicoot (Europe).bin" BINARY\n'),
+      'Crash Bandicoot (Europe).bin': new Uint8Array([0x00, 0xff, 0xff, 0xff]),
+    })
+    const file = new File([cueZip], 'crash.zip', { type: 'application/zip' })
+    const game = await importRomFile(file)
+    expect(game.systemId).toBe('ps1')
+    expect(game.title).toBe('Crash Bandicoot')
+    expect(game.fileName).toBe('crash.zip')
   })
 
   it('imports raw MS-DOS ZIP with ranked executables and auto-extracts zipped console ROMs', async () => {

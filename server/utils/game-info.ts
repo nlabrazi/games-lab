@@ -1,9 +1,11 @@
+import { isSupportedSystemId, type SystemId } from '../../shared/utils/systems'
+
 const WIKIMEDIA_USER_AGENT = 'GamesLab/2.0 (https://github.com/nlabrazi/games-lab)'
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_CACHE_ENTRIES = 250
 const REQUEST_TIMEOUT_MS = 4500
 
-const SYSTEM_KEYWORDS: Record<string, string> = {
+const SYSTEM_KEYWORDS: Record<SystemId, string> = {
   gb: 'Game Boy',
   gbc: 'Game Boy Color',
   gba: 'Game Boy Advance',
@@ -19,6 +21,7 @@ const SYSTEM_KEYWORDS: Record<string, string> = {
   wswan: 'WonderSwan',
   lynx: 'Atari Lynx',
   arcade: 'Arcade',
+  amiga: 'Amiga',
   dos: 'MS-DOS',
 }
 
@@ -205,7 +208,7 @@ export const lookupGameInfo = async (
     return { found: false, description: '' }
   }
 
-  const systemName = systemId ? SYSTEM_KEYWORDS[systemId] : undefined
+  const systemName = isSupportedSystemId(systemId) ? SYSTEM_KEYWORDS[systemId] : undefined
   const cacheKey = `${normalizeForMatch(title)}::${systemId ?? ''}`
   const now = Date.now()
 

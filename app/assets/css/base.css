@@ -23,13 +23,11 @@
   --text-secondary: #94a3b8;
   --target-size: 36px;
   --in-oklab: ;
-  --in-oklch: ;
 }
 
 @supports (background: linear-gradient(in oklab, white, black)) {
   :root {
     --in-oklab: in oklab;
-    --in-oklch: in oklch;
   }
 }
 
@@ -100,12 +98,6 @@ dialog::backdrop {
   background: linear-gradient(180deg, rgba(22, 33, 62, 0.92), rgba(14, 21, 44, 0.96));
   border: 1px solid var(--border-subtle);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-
-.retro-glow-title {
-  text-shadow:
-    0 0 12px rgba(0, 255, 245, 0.55),
-    0 0 28px rgba(0, 255, 245, 0.2);
 }
 
 .retro-btn-primary {

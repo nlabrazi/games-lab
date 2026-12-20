@@ -1,4 +1,5 @@
 const defaultSavesDir = import.meta.dev ? 'local/saves' : 'data/saves'
+const defaultBiosDir = import.meta.dev ? 'local/bios' : 'data/bios'
 
 export default defineNuxtConfig({
   extends: ['@nlabrazi/nuxt-layer'],
@@ -15,6 +16,7 @@ export default defineNuxtConfig({
       service: 'games-lab',
     },
     savesDir: defaultSavesDir,
+    biosDir: defaultBiosDir,
     syncPassword: '',
     sessionSecret: '',
     public: {
@@ -34,7 +36,7 @@ export default defineNuxtConfig({
       libretroCoresBaseUrl: '',
     },
   },
-  css: ['~/assets/css/base.css', '~/assets/css/crt.css', '~/assets/css/starfield.css'],
+  css: ['~/assets/css/base.css', '~/assets/css/crt.css'],
   app: {
     head: {
       htmlAttrs: {
@@ -56,7 +58,7 @@ export default defineNuxtConfig({
           key: 'description',
           name: 'description',
           content:
-            'Hub rétro-gaming BYOR dans le navigateur : GB, GBC, GBA, SNES, NES, Mega Drive & MS-DOS.',
+            'Hub rétro-gaming BYOR dans le navigateur : 17 systèmes (consoles 8/16/32-bit, PS1, Arcade, Commodore Amiga & MS-DOS).',
         },
       ],
       link: [

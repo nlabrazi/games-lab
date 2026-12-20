@@ -8,24 +8,24 @@
 
 ## ✨ Key Features
 
-- 📺 **Retro CRT TV Lounge & Console Shelf**: Browse by console channel (`AV-0` All, `CH-01`–`CH-14` consoles, `ARC` Arcade/Neo Geo, `VGA` MS-DOS) with custom hardware-colored SVG icons, horizontal scroll shelf with arrows & edge fades, dynamic per-console living-room ambient lighting, a vintage CRT TV stage (channel zapper, scanline toggle, direct drag-and-drop), and adaptive borderless mobile framing.
+- 📺 **Retro CRT TV Lounge & Console Shelf**: Browse by console channel (`AV-0` All, `CH-01`–`CH-14` consoles, `ARC` Arcade/Neo Geo, `AMI` Commodore Amiga, `VGA` MS-DOS) with custom hardware-colored SVG icons, horizontal scroll shelf with arrows & edge fades, dynamic per-console living-room ambient lighting, a vintage CRT TV stage (channel zapper, scanline toggle, direct drag-and-drop), and adaptive borderless mobile framing.
 - 📦 **100% BYOR & On-Device Library (OPFS + IndexedDB)**: Your ROMs and optional local BIOS files never leave your device. Import once from phone or PC — files are cached locally in the browser's Origin Private File System (with IndexedDB fallback), fingerprinted via SHA-256 (`gameHash`), and displayed as boxart tiles with auto-resolved covers/descriptions and inline card editing.
 - ❓ **Built-in Help, Controls & FAQ**: Accessible from the hub header, compact icon footer, and player top bar, including AZERTY/QWERTY keyboard mappings, touch/Bluetooth usage, and BYOR FAQ.
-- 🎮 **Multi-Engine Browser Emulation (16 Systems)**:
-  - **Consoles & Arcade (`Nostalgist.js` / Libretro WASM)**: Game Boy & GBC (`gambatte`), GBA (`mgba`), SNES (`snes9x`), NES (`fceumm`), Mega Drive / Master System / Game Gear (`genesis_plus_gx`), Sega 32X (`picodrive`), **PlayStation 1 (`pcsx_rearmed` + optional local OPFS BIOS + 10-button `✕ ○ □ △ L1/L2/R1/R2` touch pad)**, PC Engine (`mednafen_pce_fast`), Neo Geo Pocket (`mednafen_ngp`), WonderSwan (`mednafen_wswan`), Atari Lynx (`handy`), and Arcade / Neo Geo (`fbneo`) — including auto-extraction of zipped console ROMs.
+- 🎮 **Multi-Engine Browser Emulation (17 Systems)**:
+  - **Consoles, Arcade & Home Computers (`Nostalgist.js` / Libretro WASM)**: Game Boy & GBC (`gambatte`), GBA (`mgba`), SNES (`snes9x`), NES (`fceumm`), Mega Drive / Master System / Game Gear (`genesis_plus_gx`), Sega 32X (`picodrive`), **PlayStation 1 (`pcsx_rearmed` + optional local OPFS BIOS + 10-button `✕ ○ □ △ L1/L2/R1/R2` touch pad)**, PC Engine (`mednafen_pce_fast`), Neo Geo Pocket (`mednafen_ngp`), WonderSwan (`mednafen_wswan`), Atari Lynx (`handy`), Arcade / Neo Geo (`fbneo`), and **Commodore Amiga (`puae` via EmulatorJS WASM bundle — `.adf`/`.lha` WHDLoad/`.hdf`/multi-disk `.zip` + built-in AROS & optional local OPFS Kickstart ROMs)** — including auto-extraction of zipped single-file console ROMs.
   - **MS-DOS (`js-dos` v8 + `fflate`)**: Load `.jsdos` bundles **or raw MS-DOS `.zip` archives** directly (automatic executable ranking, in-browser `.jsdos` bundling, live executable switcher, optional CD-ROM `D:` mount, DOS prompt mode `C:\>`, custom `[autoexec]` for installer archives, relative mobile touch trackpad with drag/2-finger right click, and per-game custom touch shortcuts).
 - 📱 **Smartphone-First Controls & Bluetooth Gamepad Support**:
   - **Portrait handheld dock** (game viewport on top with zero overlap, draggable multi-touch D-pad with diagonals, adaptive face/shoulder buttons per console, haptic feedback, quick save/load & ×2 fast-forward).
   - **Landscape overlay** for full-screen play.
   - **Gamepad API auto-detection**: Touch controls automatically hide when a Bluetooth/USB controller is connected.
-- 💾 **Lightweight Local & Password-Protected Cloud Saves**:
-  - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, and 1-click export/import.
-  - **Cloud Sync (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`) and lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes) between PC and smartphone by `gameHash`, with `HttpOnly` HMAC-SHA256 session cookies, rate limiting, `409` conflict detection, and 1-click local ROM relinking on new devices.
+- 💾 **Lightweight Local & Password-Protected Cloud Saves + Private Server BIOS**:
+  - **Local (always active, offline-ready)**: SRAM/battery saves, 3 Save State slots + autosave with screenshot thumbnails, 1-click export/import, and local OPFS BIOS files (auto-normalized by MD5).
+  - **Cloud Sync & Private BIOS (optional, fail-closed)**: Unlock via a single `.env` password (`NUXT_SYNC_PASSWORD`) to sync compressed saves (`/api/saves/*`), lightweight library history metadata (`/api/library` — titles, covers, favorites, DOS settings, zero ROM bytes), and private server-mounted BIOS files (`/api/bios/*` from `NUXT_BIOS_DIR`, `private, no-store`, strict MD5/allowlist matching, with automatic `Local OPFS > Private Server > AROS/HLE` fallback) between PC and smartphone.
 - 🧱 **Shared Platform Stack**: Extends `@nlabrazi/nuxt-layer` (Umami analytics & `GET /api/health`), `@nlabrazi/config-biome`, `@nlabrazi/config-vitest` (70% line coverage threshold), `@nlabrazi/config-playwright`, multi-stage non-root Docker build published to GHCR via Jenkins (`nabster-ci`), and Renovate.
 
 ---
 
-## 🧩 Supported Systems (16 Systems)
+## 🧩 Supported Systems (17 Systems)
 
 | System | Extensions | Engine / Core |
 | :--- | :--- | :--- |
@@ -38,12 +38,13 @@
 | **Master System** | `.sms` | Libretro `genesis_plus_gx` |
 | **Game Gear** | `.gg` | Libretro `genesis_plus_gx` |
 | **Sega 32X** | `.32x` | Libretro `picodrive` |
-| **PlayStation 1** | `.chd`, `.pbp`, `.iso`, `.bin`, `.img` | Libretro `pcsx_rearmed` (+ optional local OPFS BIOS) |
+| **PlayStation 1** | `.chd`, `.pbp`, `.cue` (+ `.bin`), `.iso`, `.bin`, `.img` | Libretro `pcsx_rearmed` (+ optional local OPFS BIOS) |
 | **PC Engine / TG-16** | `.pce`, `.sgx` | Libretro `mednafen_pce_fast` |
 | **Neo Geo Pocket / Color** | `.ngp`, `.ngc` | Libretro `mednafen_ngp` |
 | **WonderSwan / Color** | `.ws`, `.wsc` | Libretro `mednafen_wswan` |
 | **Atari Lynx** | `.lnx` | Libretro `handy` (+ optional local OPFS BIOS) |
 | **Arcade / Neo Geo** | `.zip` | Libretro `fbneo` (+ optional local OPFS BIOS) |
+| **Commodore Amiga** | `.adf`, `.adz`, `.dms`, `.ipf`, `.hdf`, `.hdz`, `.lha`, `.uae`, `.fdi`, `.zip` | Libretro `puae` (built-in AROS + client-side IPF→UAE-1ADF/FDI2 decoder + optional local OPFS Kickstart) |
 | **MS-DOS** | `.jsdos`, `.zip` | `js-dos` v8 (+ dynamic `.zip` bundler) |
 
 ---
@@ -51,8 +52,7 @@
 ## 🚀 Roadmap (Next Milestones)
 
 - Stronger game tiles & unified community metadata source (**ScreenScraper** by ROM hash for FR boxarts/synopses or **IGDB** via `.env` API keys — cover, synopsis, genre, release year)
-- Experimental lightweight Windows 95 / pre-XP PC support (`.img` / `.vhd` in OPFS + `COOP`/`COEP`) and `ScummVM`
-- Optional Authentik OIDC auth replacing the `.env` password for multi-user cloud history & saves
+- Experimental `ScummVM` support (point-and-click adventures)
 
 ---
 
@@ -63,7 +63,8 @@ Environment variables (see `.env.example`):
 | Variable | Default (Dev / Prod) | Description |
 | :--- | :--- | :--- |
 | `NUXT_SAVES_DIR` | `local/saves` / `data/saves` | Server directory storing synced cloud saves (fallback: `DOS_SAVES_DIR`) |
-| `NUXT_SYNC_PASSWORD` | *(empty — disabled)* | Password unlocking `/api/saves/*` cloud sync (fail-closed `503` if unset) |
+| `NUXT_BIOS_DIR` | `local/bios` / `data/bios` | Private server BIOS directory mounted read-only (`:ro`), never exposed publicly |
+| `NUXT_SYNC_PASSWORD` | *(empty — disabled)* | Password unlocking `/api/saves/*`, `/api/library`, and `/api/bios/*` (fail-closed `503` if unset) |
 | `NUXT_SESSION_SECRET` | *(derived if unset)* | Optional dedicated HMAC-SHA256 key for `HttpOnly` sync session cookies |
 | `NUXT_PUBLIC_LIBRETRO_CORES_BASE_URL` | *(Nostalgist pinned CDN)* | Optional base URL to self-host Libretro WASM cores |
 | `NUXT_PUBLIC_JS_DOS_SCRIPT_URL` | `https://v8.js-dos.com/latest/js-dos.js` | `js-dos` v8 script URL |

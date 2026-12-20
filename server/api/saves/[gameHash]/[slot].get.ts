@@ -17,8 +17,8 @@ export default defineEventHandler(async (event) => {
   }
 
   setHeader(event, 'content-type', 'application/octet-stream')
-  setHeader(event, 'content-length', String(result.data.byteLength))
-  setHeader(event, 'cache-control', 'no-store')
+  setHeader(event, 'content-length', result.data.byteLength)
+  setHeader(event, 'cache-control', 'private, no-store')
   setHeader(event, 'x-save-sha256', result.meta.sha256)
   setHeader(event, 'x-save-updated-at', result.meta.updatedAt)
   setHeader(event, 'x-save-encoding', result.meta.encoding)

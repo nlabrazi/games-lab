@@ -3,5 +3,14 @@ node_modules
 .output
 dist
 .git
+.env
+.env.*
+!.env.example
+local
+data
+dos-games
 public/dos-games
-local/dos-games
+coverage
+test-results
+playwright-report
+blob-report

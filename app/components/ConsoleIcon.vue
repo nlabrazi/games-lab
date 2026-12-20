@@ -241,6 +241,37 @@ withDefaults(
       <circle cx="40" cy="38" r="1.5" fill="#f97316" />
     </template>
 
+    <!-- Commodore Amiga 500 (Classic cream wedge keyboard + side floppy slot + Boing Ball badge) -->
+    <template v-else-if="systemId === 'amiga'">
+      <path
+        d="M6 12.5A2.5 2.5 0 0 1 8.5 10h47a2.5 2.5 0 0 1 2.5 2.5v23a2.5 2.5 0 0 1-2.5 2.5h-47A2.5 2.5 0 0 1 6 35.5v-23Z"
+        fill="#e7e0cf"
+        stroke="#94a3b8"
+        stroke-width="1.5"
+      />
+      <!-- Top ventilation ridges -->
+      <path d="M11 14h24M11 16.5h24" stroke="#b8af9a" stroke-width="1.2" stroke-linecap="round" />
+      <!-- Iconic Power / Drive LEDs -->
+      <rect x="44" y="13.2" width="4.5" height="2" rx="0.6" fill="#ef4444" />
+      <rect x="50" y="13.2" width="4.5" height="2" rx="0.6" fill="#22c55e" />
+      <!-- Sculpted Amiga keyboard well -->
+      <rect x="9.5" y="20" width="35" height="14.5" rx="1.5" fill="#9e9583" />
+      <path
+        d="M11.5 22.8h31M11.5 26h31M11.5 29.2h27M15.5 32.2h16"
+        stroke="#f8f5ee"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-dasharray="3.2 2.2"
+      />
+      <!-- Numpad / right cluster + floppy drive notch -->
+      <rect x="46.5" y="20" width="8.5" height="14.5" rx="1.2" fill="#8b8270" />
+      <path d="M48.5 23h4.5M48.5 26.5h4.5M48.5 30h4.5" stroke="#f1ede3" stroke-width="1.6" stroke-linecap="round" />
+      <!-- Iconic checkered Amiga Boing Ball accent -->
+      <circle cx="40.5" cy="14.5" r="3.4" fill="#ffffff" stroke="#dc2626" stroke-width="1.1" />
+      <path d="M37.4 14.5h6.2M40.5 11.4v6.2" stroke="#dc2626" stroke-width="1.3" />
+      <path d="M38.2 12.4h2.3v2.1h-2.3zM40.5 14.5h2.3v2.1h-2.3z" fill="#dc2626" />
+    </template>
+
     <!-- MS-DOS PC (Classic 90s beige CRT monitor + desktop tower w/ 3.5" floppy & C:\>) -->
     <template v-else>
       <rect x="12" y="5" width="40" height="26" rx="3" fill="#ded7c3" stroke="#9c937c" stroke-width="1.4" />

@@ -7,12 +7,7 @@ function shouldSkipRequestLog(route: string, statusCode: number) {
     return false
   }
 
-  return (
-    route.startsWith('/_nuxt/') ||
-    route.startsWith('/static-games/') ||
-    route === '/favicon.ico' ||
-    route === '/robots.txt'
-  )
+  return route.startsWith('/_nuxt/') || route === '/favicon.ico' || route === '/robots.txt'
 }
 
 export default defineNitroPlugin((nitroApp) => {

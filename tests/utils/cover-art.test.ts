@@ -25,6 +25,11 @@ describe('cover-art helpers', () => {
 
     const dosUrls = buildLibretroBoxartCandidates('dos', 'doom.jsdos', 'Doom')
     expect(dosUrls).toContain('https://thumbnails.libretro.com/DOS/Named_Boxarts/Doom.png')
+
+    const amigaUrls = buildLibretroBoxartCandidates('amiga', 'Turrican (Europe).adf', 'Turrican')
+    expect(amigaUrls).toContain(
+      'https://thumbnails.libretro.com/Commodore%20-%20Amiga/Named_Boxarts/Turrican.png',
+    )
   })
 
   it('creates clean monograms for generated cartridge cover fallbacks', () => {

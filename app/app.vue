@@ -7,7 +7,7 @@ const isPlayerRoute = computed(() => route.path.startsWith('/play/'))
 
 <template>
   <div class="relative min-h-dvh bg-dark font-sans text-slate-100">
-    <Starfield v-if="!isPlayerRoute" class="pointer-events-none fixed inset-0 z-0 opacity-65" />
+    <Starfield v-if="!isPlayerRoute" class="pointer-events-none fixed inset-0 z-0 opacity-85" />
     <div v-if="!isPlayerRoute" class="crt-overlay pointer-events-none fixed inset-0 z-10" />
     <div class="relative z-20">
       <NuxtPage />
