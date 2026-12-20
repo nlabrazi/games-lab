@@ -158,9 +158,13 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
     forcedSystemId ??
     (selectedChannel.value === 'arcade'
       ? 'arcade'
-      : selectedChannel.value === 'dos' && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
-        ? 'dos'
-        : undefined)
+      : selectedChannel.value === 'amiga' &&
+          files.every((f) => /\.(zip|chd|iso|cue)$/i.test(f.name.trim()))
+        ? 'amiga'
+        : selectedChannel.value === 'dos' &&
+            files.every((f) => f.name.toLowerCase().endsWith('.zip'))
+          ? 'dos'
+          : undefined)
 
   const result = await importFiles(files, effectiveForced)
   if (result.imported.length > 0) {
@@ -713,19 +717,24 @@ onMounted(async () => {
 .lounge-room-bg {
   background:
     radial-gradient(
-      ellipse 80% 55% at 50% 18%,
-      color-mix(in oklab, var(--room-accent) 18%, transparent),
-      transparent 70%
+      ellipse 80% 58% at 50% 16%,
+      color-mix(in oklab, var(--room-accent) 28%, transparent),
+      transparent 68%
     ),
     radial-gradient(
-      ellipse 65% 50% at 85% 82%,
-      color-mix(in oklab, var(--room-glow) 13%, transparent),
-      transparent 68%
+      ellipse 68% 54% at 86% 82%,
+      color-mix(in oklab, var(--room-glow) 22%, transparent),
+      transparent 66%
+    ),
+    radial-gradient(
+      ellipse 60% 45% at 14% 78%,
+      color-mix(in oklab, var(--room-accent) 14%, transparent),
+      transparent 65%
     ),
     linear-gradient(
       180deg var(--in-oklab),
-      color-mix(in oklab, var(--room-ambient) 68%, #070a14) 0%,
-      #070a14 100%
+      color-mix(in oklab, var(--room-ambient) 56%, transparent) 0%,
+      rgba(7, 10, 20, 0.42) 100%
     );
 }
 
