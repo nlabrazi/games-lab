@@ -1,21 +1,6 @@
-export type SystemId =
-  | 'gb'
-  | 'gbc'
-  | 'gba'
-  | 'snes'
-  | 'nes'
-  | 'megadrive'
-  | 'mastersystem'
-  | 'gamegear'
-  | 'sega32x'
-  | 'ps1'
-  | 'pce'
-  | 'ngp'
-  | 'wswan'
-  | 'lynx'
-  | 'arcade'
-  | 'amiga'
-  | 'dos'
+import type { SystemId } from '../../shared/utils/systems'
+
+export type { SystemId }
 
 export type ChannelId = 'all' | SystemId
 

@@ -26,8 +26,7 @@ logs
 
 # Local runtime data (never commit user saves, ROMs, or BIOS)
 /public/dos-games
-/local/dos-games/*
-!/local/dos-games/.gitkeep
+/local/dos-games
 /local/dos-saves
 /local/saves
 /local/bios

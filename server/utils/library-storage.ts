@@ -2,31 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createError, type H3Event } from 'h3'
+import { SUPPORTED_SYSTEM_ID_SET } from '../../shared/utils/systems'
 import { listAllCloudSaves, resolveSavesRoot, type SaveSlotId } from './save-storage'
 
 const LIBRARY_FILE_NAME = 'library-history.json'
 const MAX_LIBRARY_ENTRIES = 500
 const MAX_COVER_URL_LENGTH = 65_536
 const GAME_HASH_PATTERN = /^[a-f0-9]{16,64}$/
-const ALLOWED_SYSTEM_IDS = new Set([
-  'gb',
-  'gbc',
-  'gba',
-  'snes',
-  'nes',
-  'megadrive',
-  'mastersystem',
-  'gamegear',
-  'sega32x',
-  'ps1',
-  'pce',
-  'ngp',
-  'wswan',
-  'lynx',
-  'arcade',
-  'amiga',
-  'dos',
-])
+const ALLOWED_SYSTEM_IDS = SUPPORTED_SYSTEM_ID_SET
 
 export interface CloudDosShortcut {
   id: string
