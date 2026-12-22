@@ -1,4 +1,10 @@
 import { getRequestHeader } from 'h3'
+import {
+  getErrorLogDescriptor,
+  logger,
+  resolveErrorStatusCode,
+  serializeError,
+} from '../utils/api-logger'
 
 const requestStartedAtKey = 'requestStartedAt'
 
@@ -40,13 +46,15 @@ export default defineNitroPlugin((nitroApp) => {
 
   nitroApp.hooks.hook('error', (error, context) => {
     const event = context.event
+    const statusCode = resolveErrorStatusCode(error, event?.node.res.statusCode)
+    const { level, message } = getErrorLogDescriptor(statusCode)
 
-    logger.error({
+    logger[level]({
       route: event?.path,
       method: event?.method,
-      statusCode: event?.node.res.statusCode,
+      statusCode,
       requestId: event ? getRequestHeader(event, 'x-request-id') : undefined,
-      message: 'Unhandled server error',
+      message,
       ...serializeError(error),
     })
   })

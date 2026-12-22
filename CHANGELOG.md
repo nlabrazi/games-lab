@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Structured Request Error Logging (`server/plugins/request-logging.ts`)**: log expected `4xx` HTTP client errors (`400`/`401`/`404`/etc.) at `warn` level (`HTTP client error`) instead of `error` (`Unhandled server error`) in the Nitro `error` hook, resolving false-positive `daily_vps_report` alerts while keeping `5xx` and unhandled server exceptions at `error` level.
+
 ### Added
 
 - **Commodore Amiga (`puae`) Support + Client-Side `.ipf` Decoder + Private VPS BIOS Sync (17 Systems Total)**:
