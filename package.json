@@ -35,7 +35,7 @@
     "@nlabrazi/config-vitest": "^0.3.0",
     "@nlabrazi/nuxt-layer": "^0.1.1",
     "@nlabrazi/tsconfig": "^0.1.0",
-    "@nuxt/test-utils": "^4.4.0",
+    "@nuxt/test-utils": "^4.5.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "@vitest/coverage-v8": "^5.1.2",
     "fake-indexeddb": "^6.2.9",

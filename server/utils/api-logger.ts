@@ -62,6 +62,52 @@ function writeLog(level: LogLevel, payload: LogPayload) {
   console.log(line)
 }
 
+function extractValidStatusCode(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599) {
+    return value
+  }
+
+  return undefined
+}
+
+export function resolveErrorStatusCode(
+  error: unknown,
+  fallbackStatusCode?: number,
+): number | undefined {
+  if (typeof error === 'object' && error !== null) {
+    const candidate = error as { statusCode?: unknown; status?: unknown }
+    const fromError =
+      extractValidStatusCode(candidate.statusCode) ?? extractValidStatusCode(candidate.status)
+    if (fromError !== undefined) {
+      return fromError
+    }
+  }
+
+  const fromResponse = extractValidStatusCode(fallbackStatusCode)
+  if (fromResponse !== undefined && fromResponse >= 400) {
+    return fromResponse
+  }
+
+  return undefined
+}
+
+export function getErrorLogDescriptor(statusCode: number | undefined): {
+  level: 'warn' | 'error'
+  message: string
+} {
+  if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
+    return {
+      level: 'warn',
+      message: 'HTTP client error',
+    }
+  }
+
+  return {
+    level: 'error',
+    message: 'Unhandled server error',
+  }
+}
+
 export function serializeError(error: unknown) {
   if (error instanceof Error) {
     return cleanPayload({
