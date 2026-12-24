@@ -15,10 +15,12 @@ const props = withDefaults(
     mode: 'portrait' | 'landscape'
     accentColor?: string
     isFastForward?: boolean
+    headerCollapsed?: boolean
   }>(),
   {
     accentColor: '#00fff5',
     isFastForward: false,
+    headerCollapsed: false,
   },
 )
 
@@ -214,7 +216,11 @@ onBeforeUnmount(() => {
   >
     <!-- Top shoulder & utility row -->
     <div class="flex items-center justify-between gap-2">
-      <div v-if="hasShoulders" class="pointer-events-auto flex items-center gap-1.5">
+      <div
+        v-if="hasShoulders"
+        class="pointer-events-auto flex items-center gap-1.5"
+        :class="props.mode === 'landscape' && props.headerCollapsed ? 'ml-12' : ''"
+      >
         <button
           type="button"
           class="rounded-xl border px-4 py-2 font-pixel text-xs transition-transform sm:px-5"
@@ -251,31 +257,44 @@ onBeforeUnmount(() => {
       </div>
       <div v-else />
 
-      <div v-if="props.mode === 'portrait'" class="pointer-events-auto flex items-center gap-1.5">
+      <div
+        class="pointer-events-auto flex items-center gap-1.5"
+        :class="
+          props.mode === 'landscape'
+            ? 'rounded-full border border-slate-600/50 bg-dark/55 px-2 py-1 backdrop-blur-sm'
+            : ''
+        "
+      >
         <button
           type="button"
-          class="rounded-lg border border-slate-600/70 bg-dark/85 px-2.5 py-1.5 text-xs font-medium text-slate-200 active:scale-95"
+          class="rounded-lg border border-slate-600/70 bg-dark/80 font-medium text-slate-200 active:scale-95"
+          :class="props.mode === 'landscape' ? 'min-h-0 px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'"
+          aria-label="Sauvegarde rapide (Slot 1)"
           title="Sauvegarde rapide (Slot 1)"
           @click="emit('quickSave')"
         >
-          💾 Save
+          💾 <span :class="props.mode === 'landscape' ? 'hidden sm:inline' : ''">Save</span>
         </button>
         <button
           type="button"
-          class="rounded-lg border border-slate-600/70 bg-dark/85 px-2.5 py-1.5 text-xs font-medium text-slate-200 active:scale-95"
+          class="rounded-lg border border-slate-600/70 bg-dark/80 font-medium text-slate-200 active:scale-95"
+          :class="props.mode === 'landscape' ? 'min-h-0 px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'"
+          aria-label="Charger sauvegarde rapide (Slot 1)"
           title="Charger sauvegarde rapide (Slot 1)"
           @click="emit('quickLoad')"
         >
-          ↺ Load
+          ↺ <span :class="props.mode === 'landscape' ? 'hidden sm:inline' : ''">Load</span>
         </button>
         <button
           type="button"
-          class="rounded-lg border px-2.5 py-1.5 text-xs font-semibold active:scale-95"
-          :class="
+          class="rounded-lg border font-semibold active:scale-95"
+          :class="[
+            props.mode === 'landscape' ? 'min-h-0 px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs',
             props.isFastForward
               ? 'border-neon-magenta bg-neon-magenta/30 text-white'
-              : 'border-slate-600/70 bg-dark/85 text-slate-200'
-          "
+              : 'border-slate-600/70 bg-dark/80 text-slate-200',
+          ]"
+          aria-label="Avance rapide"
           title="Avance rapide"
           @click="emit('toggleFastForward')"
         >
@@ -328,7 +347,12 @@ onBeforeUnmount(() => {
         ref="dpadRef"
         role="group"
         aria-label="Croix directionnelle"
-        class="dpad-zone pointer-events-auto relative h-36 w-36 shrink-0 rounded-full border border-neon-cyan/30 bg-dark/75 shadow-inner shadow-black/80 backdrop-blur-sm sm:h-40 sm:w-40"
+        class="dpad-zone pointer-events-auto relative shrink-0 rounded-full border border-neon-cyan/30 shadow-inner shadow-black/80 backdrop-blur-sm"
+        :class="
+          props.mode === 'landscape'
+            ? 'h-32 w-32 bg-dark/50 sm:h-36 sm:w-36'
+            : 'h-36 w-36 bg-dark/75 sm:h-40 sm:w-40'
+        "
         @pointerdown="handleDpadDown"
         @pointermove="handleDpadMove"
         @pointerup="handleDpadUp"

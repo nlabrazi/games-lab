@@ -5,7 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v1.3.0] - 2026-12-24
+
+### Added
+
+- **Mobile Ergonomics & MS-DOS Touch Experience**:
+  - Switched default DOSBox CPU timing from `cycles=max` to `cycles=auto` with a per-game CPU speed preset selector (`Auto`, `8 000`, `15 000`, `25 000`, `Max`) persisted locally and synced via `/api/library`
+  - Added full-screen landscape overlay for MS-DOS (`DosVirtualControls` `mode="landscape"`) featuring a transparent relative trackpad calibrated to 4:3, a **Direct** touch pass-through mode, haptic feedback, and a collapsible floating pill bar
+  - Added auto-collapsing player top bar (`☰` / `▲`) in mobile landscape and fullscreen, Screen Wake Lock while playing, automatic console pause/resume on backgrounding (`visibilitychange`), `ResizeObserver` canvas rescaling, and landscape quick shortcuts (`Save` / `Load` / `×2`) on `VirtualGamepad`
+  - Exposed compact `+` import button in the mobile hub header and offset landscape left shoulder triggers when the floating menu button is shown
+- **CI/CD**:
+  - Enabled Playwright E2E test stage against the built production server in `Jenkinsfile` (`e2e: true`)
+
+## [v1.2.0] - 2026-12-22
 
 ### Fixed
 

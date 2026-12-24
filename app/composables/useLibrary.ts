@@ -2,6 +2,7 @@ import { detectSystemFromFileName } from '~/data/systems'
 import type {
   CloudLibraryEntry,
   DosCustomShortcut,
+  DosCyclesPreset,
   LibraryGame,
   StorageUsageEstimate,
   SystemId,
@@ -85,6 +86,7 @@ const toCloudPayload = (game: LibraryGame): CloudLibraryEntry => ({
   dosExecutables: game.dosExecutables,
   dosAutoexec: game.dosAutoexec,
   dosMountCdrom: game.dosMountCdrom,
+  dosCycles: game.dosCycles,
   dosShortcuts: game.dosShortcuts,
 })
 
@@ -137,6 +139,7 @@ const mergeLocalAndCloudGames = (
       dosExecutables: cloud.dosExecutables,
       dosAutoexec: cloud.dosAutoexec,
       dosMountCdrom: cloud.dosMountCdrom,
+      dosCycles: cloud.dosCycles,
       dosShortcuts: cloud.dosShortcuts,
     })
   }
@@ -285,6 +288,7 @@ export const useLibrary = () => {
             dosExecutable: remote.dosExecutable ?? local.dosExecutable,
             dosAutoexec: remote.dosAutoexec ?? local.dosAutoexec,
             dosMountCdrom: remote.dosMountCdrom ?? local.dosMountCdrom,
+            dosCycles: remote.dosCycles ?? local.dosCycles,
             dosShortcuts: remote.dosShortcuts ?? local.dosShortcuts,
           })
           localUpdated = true
@@ -426,6 +430,7 @@ export const useLibrary = () => {
           dosExecutable: targetGame.dosExecutable ?? imported.dosExecutable,
           dosAutoexec: targetGame.dosAutoexec ?? imported.dosAutoexec,
           dosMountCdrom: targetGame.dosMountCdrom ?? imported.dosMountCdrom,
+          dosCycles: targetGame.dosCycles ?? imported.dosCycles,
           dosShortcuts: targetGame.dosShortcuts ?? imported.dosShortcuts,
         })
         if (merged) {
@@ -491,6 +496,7 @@ export const useLibrary = () => {
       dosExecutable?: string
       dosAutoexec?: string
       dosMountCdrom?: boolean
+      dosCycles?: DosCyclesPreset
     },
   ) => {
     const current = games.value.find((game) => game.gameHash === gameHash)
@@ -526,6 +532,7 @@ export const useLibrary = () => {
       dosExecutable?: string
       dosAutoexec?: string
       dosMountCdrom?: boolean
+      dosCycles?: DosCyclesPreset
       dosShortcuts?: DosCustomShortcut[]
     },
   ) => {

@@ -1,8 +1,31 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { detectSystemFromFileName } from '~/data/systems'
-import type { SystemId } from '~/types/emulator'
+import type { DosCyclesPreset, SystemId } from '~/types/emulator'
 
 export const DOS_PROMPT_SENTINEL = '__DOS_PROMPT__'
+
+export const DEFAULT_DOS_CYCLES: DosCyclesPreset = 'auto'
+
+export const DOS_CYCLES_PRESETS: ReadonlyArray<{
+  value: DosCyclesPreset
+  label: string
+}> = [
+  { value: 'auto', label: 'Auto (recommandé mobile)' },
+  { value: 'fixed 8000', label: 'Lent — 8 000 cycles (386)' },
+  { value: 'fixed 15000', label: 'Standard — 15 000 cycles (486 / Lands of Lore)' },
+  { value: 'fixed 25000', label: 'Rapide — 25 000 cycles (486 DX / Pentium)' },
+  { value: 'max', label: 'Max (PC puissant uniquement)' },
+]
+
+const VALID_DOS_CYCLES = new Set<string>(DOS_CYCLES_PRESETS.map((preset) => preset.value))
+
+export const normalizeDosCycles = (value?: string): DosCyclesPreset => {
+  const trimmed = value?.trim()
+  if (trimmed && VALID_DOS_CYCLES.has(trimmed)) {
+    return trimmed as DosCyclesPreset
+  }
+  return DEFAULT_DOS_CYCLES
+}
 
 const DOS_EXECUTABLE_PATTERN = /\.(exe|bat|com)$/i
 const CD_IMAGE_PATTERN = /\.(iso|cue)$/i
@@ -81,12 +104,14 @@ export interface DosboxConfOptions {
   customAutoexec?: string
   mountCdrom?: boolean
   cdImagePath?: string
+  cycles?: string
 }
 
 export interface PrepareDosBundleOptions {
   selectedExecutable?: string
   customAutoexec?: string
   mountCdrom?: boolean
+  cycles?: string
 }
 
 const isSafeZipEntry = (path: string): boolean => {
@@ -342,6 +367,8 @@ export const buildDosboxConf = (input: string | DosboxConfOptions): string => {
     autoexecLines.push(exeName)
   }
 
+  const cyclesSetting = normalizeDosCycles(options.cycles)
+
   return [
     '[sdl]',
     'autolock=false',
@@ -351,7 +378,7 @@ export const buildDosboxConf = (input: string | DosboxConfOptions): string => {
     'memsize=32',
     '',
     '[cpu]',
-    'cycles=max',
+    `cycles=${cyclesSetting}`,
     '',
     '[sblaster]',
     'sbtype=sb16',
@@ -399,6 +426,7 @@ export const packageDosZipAsJsDos = (
       customAutoexec: options.customAutoexec,
       mountCdrom: options.mountCdrom,
       cdImagePath: stripRoot(options.cdImagePath),
+      cycles: options.cycles,
     }),
   )
 
@@ -416,7 +444,10 @@ export const prepareDosBundleBytes = (
   const lower = fileName.toLowerCase()
   const isNativeJsDos = lower.endsWith('.jsdos')
   const hasCustomOverride = Boolean(
-    normalized.selectedExecutable || normalized.customAutoexec?.trim() || normalized.mountCdrom,
+    normalized.selectedExecutable ||
+      normalized.customAutoexec?.trim() ||
+      normalized.mountCdrom ||
+      normalized.cycles,
   )
 
   if (isNativeJsDos && !hasCustomOverride) {
@@ -452,5 +483,6 @@ export const prepareDosBundleBytes = (
     customAutoexec: normalized.customAutoexec,
     mountCdrom: shouldMountCd,
     cdImagePath,
+    cycles: normalized.cycles,
   })
 }

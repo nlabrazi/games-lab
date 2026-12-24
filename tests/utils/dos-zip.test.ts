@@ -2,10 +2,12 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
   buildDosboxConf,
+  DEFAULT_DOS_CYCLES,
   DOS_PROMPT_SENTINEL,
   extractCueBundleEntries,
   extractZipEntry,
   inspectZipArchive,
+  normalizeDosCycles,
   packageCueBundleAsZip,
   packageDosZipAsJsDos,
   parseCueReferencedFiles,
@@ -48,8 +50,36 @@ describe('dos-zip inspection and bundling', () => {
 
     const conf = strFromU8(confBytes)
     expect(conf).toContain('mount c .')
+    expect(conf).toContain('cycles=auto')
     expect(conf).toContain('LANDS.EXE')
     expect(conf).not.toContain('Lands of Lore')
+  })
+
+  it('defaults DOSBox cycles to auto for mobile responsiveness and allows validated per-game presets', () => {
+    expect(DEFAULT_DOS_CYCLES).toBe('auto')
+    expect(normalizeDosCycles(undefined)).toBe('auto')
+    expect(normalizeDosCycles('fixed 15000')).toBe('fixed 15000')
+    expect(normalizeDosCycles('malicious\nmount x /')).toBe('auto')
+
+    const customConf = buildDosboxConf({
+      executablePath: 'LANDS.EXE',
+      cycles: 'fixed 15000',
+    })
+    expect(customConf).toContain('cycles=fixed 15000')
+
+    const dummyJsDos = zipSync({
+      '.jsdos/dosbox.conf': strToU8('[cpu]\ncycles=max\n[autoexec]\nLANDS.EXE\n'),
+      'LANDS.EXE': strToU8('MZ'),
+    })
+    const overridden = prepareDosBundleBytes(dummyJsDos, 'lands.jsdos', {
+      cycles: 'fixed 15000',
+    })
+    const entries = unzipSync(overridden)
+    const overriddenConf = entries['.jsdos/dosbox.conf']
+    expect(overriddenConf).toBeDefined()
+    if (overriddenConf) {
+      expect(strFromU8(overriddenConf)).toContain('cycles=fixed 15000')
+    }
   })
 
   it('auto-detects and extracts zipped console ROMs cleanly', () => {

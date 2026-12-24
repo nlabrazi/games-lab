@@ -68,6 +68,14 @@ describe('VirtualGamepad', () => {
     expect(emitted).toContainEqual(['right', false])
     expect(emitted).toContainEqual(['up', false])
 
+    // Quick save / load / fast-forward remain reachable in landscape mode
+    await wrapper.find('button[aria-label="Sauvegarde rapide (Slot 1)"]').trigger('click')
+    await wrapper.find('button[aria-label="Charger sauvegarde rapide (Slot 1)"]').trigger('click')
+    await wrapper.find('button[aria-label="Avance rapide"]').trigger('click')
+    expect(wrapper.emitted('quickSave')).toHaveLength(1)
+    expect(wrapper.emitted('quickLoad')).toHaveLength(1)
+    expect(wrapper.emitted('toggleFastForward')).toHaveLength(1)
+
     wrapper.unmount()
   })
 
@@ -95,6 +103,21 @@ describe('VirtualGamepad', () => {
       ['l2', true],
       ['l2', false],
     ])
+
+    wrapper.unmount()
+  })
+
+  it('offsets landscape left shoulder triggers when player header is collapsed', async () => {
+    const wrapper = await mountSuspended(VirtualGamepad, {
+      props: {
+        layout: 'snes-6',
+        mode: 'landscape',
+        headerCollapsed: true,
+      },
+    })
+
+    const leftShoulderGroup = wrapper.find('button[aria-label="Gâchette L"]').element.parentElement
+    expect(leftShoulderGroup?.className).toContain('ml-12')
 
     wrapper.unmount()
   })
@@ -167,6 +190,40 @@ describe('DosVirtualControls', () => {
     expect(updatedShortcuts).toHaveLength(1)
     expect(updatedShortcuts?.[0]?.label).toBe('Sauver')
     expect(updatedShortcuts?.[0]?.keyCode).toBe(116) // F5
+
+    wrapper.unmount()
+  })
+
+  it('renders landscape overlay with full-screen trackpad, two-finger right click, direct mode, and collapsible bar', async () => {
+    const wrapper = await mountSuspended(DosVirtualControls, {
+      props: {
+        mode: 'landscape',
+        rightClickArmed: false,
+        customShortcuts: [],
+      },
+    })
+
+    const trackpad = wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]')
+    expect(trackpad.exists()).toBe(true)
+
+    // Two-finger tap emits right-click (button 1)
+    await trackpad.trigger('pointerdown', { pointerId: 20, clientX: 40, clientY: 40 })
+    await trackpad.trigger('pointerdown', { pointerId: 21, clientX: 80, clientY: 40 })
+    await trackpad.trigger('pointerup', { pointerId: 20, clientX: 40, clientY: 40 })
+    await trackpad.trigger('pointerup', { pointerId: 21, clientX: 80, clientY: 40 })
+    expect(wrapper.emitted('mouseClick')?.[0]).toEqual([1])
+
+    // Switch to Direct mode removes transparent trackpad overlay so direct canvas taps pass through
+    const directBtn = wrapper.findAll('button').find((b) => b.text() === 'Direct')
+    await directBtn?.trigger('click')
+    expect(wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]').exists()).toBe(false)
+
+    // Collapse & re-expand floating bottom pill
+    await wrapper.find('button[aria-label="Masquer la barre DOS"]').trigger('click')
+    const reopenBtn = wrapper.find('button[aria-label="Afficher la barre DOS"]')
+    expect(reopenBtn.exists()).toBe(true)
+    await reopenBtn.trigger('click')
+    expect(wrapper.find('button[aria-label="Masquer la barre DOS"]').exists()).toBe(true)
 
     wrapper.unmount()
   })
