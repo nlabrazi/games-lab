@@ -119,6 +119,7 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
         selectedExecutable: game.dosExecutable,
         customAutoexec: game.dosAutoexec,
         mountCdrom: game.dosMountCdrom,
+        cycles: game.dosCycles,
       })
       const romCopy = new Uint8Array(preparedBytes.byteLength)
       romCopy.set(preparedBytes)

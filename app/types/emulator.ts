@@ -73,6 +73,8 @@ export interface DosCustomShortcut {
   code: string
 }
 
+export type DosCyclesPreset = 'auto' | 'fixed 8000' | 'fixed 15000' | 'fixed 25000' | 'max'
+
 export interface CloudLibraryEntry {
   gameHash: string
   title: string
@@ -91,6 +93,7 @@ export interface CloudLibraryEntry {
   dosExecutables?: string[]
   dosAutoexec?: string
   dosMountCdrom?: boolean
+  dosCycles?: DosCyclesPreset
   dosShortcuts?: DosCustomShortcut[]
   cloudSaveSlots?: SaveSlotId[]
   cloudSaveUpdatedAt?: string
@@ -120,6 +123,7 @@ export interface LibraryGame {
   dosExecutables?: string[]
   dosAutoexec?: string
   dosMountCdrom?: boolean
+  dosCycles?: DosCyclesPreset
   dosShortcuts?: DosCustomShortcut[]
 }
 

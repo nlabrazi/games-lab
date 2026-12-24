@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { fetchGameInfoFromApi } from '~/composables/useLibrary'
-import type { LibraryGame } from '~/types/emulator'
+import type { DosCyclesPreset, LibraryGame } from '~/types/emulator'
 import { resizeImageFileToDataUrl } from '~/utils/cover-art'
-import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
+import { DEFAULT_DOS_CYCLES, DOS_CYCLES_PRESETS, DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -21,6 +21,7 @@ const emit = defineEmits<{
       dosExecutable?: string
       dosAutoexec?: string
       dosMountCdrom?: boolean
+      dosCycles?: DosCyclesPreset
     },
   ]
 }>()
@@ -32,6 +33,7 @@ const titleInputId = useId()
 const descInputId = useId()
 const coverInputId = useId()
 const exeSelectId = useId()
+const cyclesSelectId = useId()
 const autoexecInputId = useId()
 const cdromCheckboxId = useId()
 
@@ -41,6 +43,7 @@ const draftCoverUrl = ref('')
 const draftDosExecutable = ref('')
 const draftDosAutoexec = ref('')
 const draftDosMountCdrom = ref(false)
+const draftDosCycles = ref<DosCyclesPreset>(DEFAULT_DOS_CYCLES)
 const uploadError = ref('')
 const isLookingUpInfo = ref(false)
 const lookupFeedback = ref('')
@@ -53,6 +56,7 @@ const hydrateForm = (game: LibraryGame | null) => {
   draftDosExecutable.value = game.dosExecutable ?? ''
   draftDosAutoexec.value = game.dosAutoexec ?? ''
   draftDosMountCdrom.value = Boolean(game.dosMountCdrom)
+  draftDosCycles.value = game.dosCycles ?? DEFAULT_DOS_CYCLES
   uploadError.value = ''
   lookupFeedback.value = ''
 }
@@ -115,6 +119,10 @@ const handleSubmit = () => {
           dosExecutable: draftDosExecutable.value || undefined,
           dosAutoexec: draftDosAutoexec.value.trim(),
           dosMountCdrom: draftDosMountCdrom.value,
+          dosCycles:
+            draftDosCycles.value !== DEFAULT_DOS_CYCLES || props.game.dosCycles
+              ? draftDosCycles.value
+              : undefined,
         }
       : {}),
   })
@@ -315,6 +323,21 @@ onBeforeUnmount(() => {
               <option :value="DOS_PROMPT_SENTINEL">Invite MS-DOS (C:\&gt;)</option>
               <option v-for="exe in props.game.dosExecutables ?? []" :key="exe" :value="exe">
                 {{ exe }}
+              </option>
+            </select>
+          </div>
+
+          <div>
+            <label :for="cyclesSelectId" class="block text-xs font-medium text-slate-200">
+              Vitesse CPU DOSBox (réduit la latence tactile sur mobile)
+            </label>
+            <select
+              :id="cyclesSelectId"
+              v-model="draftDosCycles"
+              class="mt-1 w-full rounded-xl border border-slate-600/70 bg-dark px-3 py-2 text-xs text-slate-100 focus:border-neon-cyan"
+            >
+              <option v-for="preset in DOS_CYCLES_PRESETS" :key="preset.value" :value="preset.value">
+                {{ preset.label }}
               </option>
             </select>
           </div>

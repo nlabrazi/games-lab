@@ -108,6 +108,7 @@ describe('/api/library cloud history endpoints', () => {
               sizeBytes: 4_194_304,
               description: 'RPG temporel culte',
               coverUrl: 'javascript:alert(1)',
+              dosCycles: 'invalid-cycles',
               favorite: true,
               addedAt: '2026-12-18T10:00:00.000Z',
               lastPlayedAt: '2026-12-19T08:00:00.000Z',
@@ -129,6 +130,7 @@ describe('/api/library cloud history endpoints', () => {
     const zelda = putRes.games.find((g) => g.gameHash === HASH_TWO)
     expect(chrono?.title).toBe('Chrono Trigger')
     expect(chrono?.coverUrl).toBeUndefined()
+    expect(chrono?.dosCycles).toBeUndefined()
     expect(chrono?.favorite).toBe(true)
     expect(zelda?.title).toBe('Zelda A Link to the Past')
     expect(zelda?.cloudSaveSlots).toEqual(['sram'])
@@ -151,6 +153,7 @@ describe('/api/library cloud history endpoints', () => {
               fileName: 'Chrono_Trigger.sfc',
               sizeBytes: 4_194_304,
               coverUrl: 'https://example.com/chrono.png',
+              dosCycles: 'fixed 15000',
               favorite: true,
               addedAt: '2026-12-18T10:00:00.000Z',
               lastPlayedAt: '2026-12-19T09:00:00.000Z',
@@ -165,6 +168,7 @@ describe('/api/library cloud history endpoints', () => {
     const mergedChrono = mergeRes.games.find((g) => g.gameHash === HASH_ONE)
     expect(mergedChrono?.title).toBe('Chrono Trigger FR')
     expect(mergedChrono?.coverUrl).toBe('https://example.com/chrono.png')
+    expect(mergedChrono?.dosCycles).toBe('fixed 15000')
     expect(mergedChrono?.description).toBe('RPG temporel culte')
     expect(mergedChrono?.playTimeSeconds).toBe(500)
 

@@ -8,7 +8,13 @@ import {
   getSystemAcceptFilter,
   getSystemDefinition,
 } from '~/data/systems'
-import type { ChannelId, LibraryGame, LocalBiosRecord, SystemId } from '~/types/emulator'
+import type {
+  ChannelId,
+  DosCyclesPreset,
+  LibraryGame,
+  LocalBiosRecord,
+  SystemId,
+} from '~/types/emulator'
 import {
   deleteBiosFile,
   importBiosFile,
@@ -265,6 +271,7 @@ const handleSaveGameDetails = async (
     dosExecutable?: string
     dosAutoexec?: string
     dosMountCdrom?: boolean
+    dosCycles?: DosCyclesPreset
   },
 ) => {
   await updateGameDetails(gameHash, details)
@@ -388,16 +395,16 @@ onMounted(async () => {
             <span>{{ authenticated ? 'Cloud actif' : 'Sync Cloud' }}</span>
           </button>
 
-          <div class="hidden sm:block">
-            <button
-              type="button"
-              class="retro-btn-primary text-sm"
-              :disabled="isImporting"
-              @click="openImportPicker"
-            >
-              {{ isImporting ? 'Import…' : '+ Charger un jeu' }}
-            </button>
-          </div>
+          <button
+            type="button"
+            class="retro-btn-primary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
+            :disabled="isImporting"
+            aria-label="Charger un jeu"
+            @click="openImportPicker"
+          >
+            {{ isImporting ? 'Import…' : '+' }}
+            <span class="hidden sm:inline">{{ isImporting ? '' : 'Charger un jeu' }}</span>
+          </button>
         </div>
       </div>
     </header>

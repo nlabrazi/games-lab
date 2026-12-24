@@ -14,11 +14,13 @@ interface DosKeySpec {
 
 const props = withDefaults(
   defineProps<{
+    mode?: 'portrait' | 'landscape'
     customShortcuts?: DosCustomShortcut[]
     executables?: string[]
     activeExecutable?: string
   }>(),
   {
+    mode: 'portrait',
     customShortcuts: () => [],
     executables: () => [],
     activeExecutable: '',
@@ -36,10 +38,11 @@ const emit = defineEmits<{
   changeExecutable: [executable: string]
 }>()
 
-const activeTab = ref<'trackpad' | 'pad' | 'custom'>('trackpad')
+const activeTab = ref<'trackpad' | 'direct' | 'pad' | 'custom'>('trackpad')
 const padPreset = ref<'rpg' | 'action'>('rpg')
 const sensitivity = ref<1 | 1.5 | 2>(1.5)
 const dragHeld = ref(false)
+const landscapeBarCollapsed = ref(false)
 const activeKeys = reactive<Record<string, boolean>>({})
 const hiddenKeyboardInput = ref<HTMLInputElement | null>(null)
 const isEditingCustom = ref(false)
@@ -139,6 +142,16 @@ const SHORTCUT_KEY_OPTIONS: Array<{ label: string; keyCode: number; key: string;
   { label: '4', keyCode: 52, key: '4', code: 'Digit4' },
 ]
 
+const triggerHaptic = (ms = 6) => {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms)
+    } catch {
+      // Ignore haptic errors
+    }
+  }
+}
+
 const dispatchKey = (
   spec: Pick<DosKeySpec, 'id' | 'keyCode' | 'key' | 'code'>,
   pressed: boolean,
@@ -165,6 +178,7 @@ const pressKey = (
 ) => {
   event.preventDefault()
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  triggerHaptic(6)
   dispatchKey(spec, true)
 }
 
@@ -203,8 +217,14 @@ const handleTrackpadMove = (event: PointerEvent) => {
   if (activePointers.size === 1) {
     const el = event.currentTarget as HTMLElement | null
     const width = Math.max(180, el?.clientWidth ?? 300)
-    const height = Math.max(100, el?.clientHeight ?? 140)
-    emit('mouseMove', (dxPx / width) * sensitivity.value, (dyPx / height) * sensitivity.value)
+    const height = Math.max(110, el?.clientHeight ?? 140)
+    // Match 4:3 game aspect ratio so horizontal and vertical thumb speed feel uniform
+    const spanX =
+      props.mode === 'landscape'
+        ? Math.max(240, Math.min(width, height * 1.45))
+        : Math.max(220, width)
+    const spanY = spanX * 0.75
+    emit('mouseMove', (dxPx / spanX) * sensitivity.value, (dyPx / spanY) * sensitivity.value)
   }
 }
 
@@ -215,8 +235,9 @@ const handleTrackpadUp = (event: PointerEvent) => {
 
   if (activePointers.size === 0) {
     const elapsed = performance.now() - gestureStartTime
-    const isTap = elapsed < 280 && gestureMovedPx < 14
+    const isTap = elapsed < 260 && gestureMovedPx < 14
     if (isTap) {
+      triggerHaptic(6)
       if (maxSimultaneousPointers >= 2) {
         emit('mouseClick', 1)
       } else {
@@ -229,6 +250,7 @@ const handleTrackpadUp = (event: PointerEvent) => {
 
 const toggleDragHold = () => {
   dragHeld.value = !dragHeld.value
+  triggerHaptic(8)
   emit('mouseButton', 0, dragHeld.value)
 }
 
@@ -255,7 +277,7 @@ const handleVirtualInput = (event: Event) => {
     code: `Key${upper}`,
   }
   dispatchKey(spec, true)
-  setTimeout(() => dispatchKey(spec, false), 60)
+  setTimeout(() => dispatchKey(spec, false), 45)
 }
 
 const addCustomShortcut = () => {
@@ -303,7 +325,329 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- LANDSCAPE OVERLAY: full-screen game with transparent trackpad & compact collapsible bar -->
   <div
+    v-if="props.mode === 'landscape'"
+    class="dos-controls pointer-events-none absolute inset-0 z-20 flex flex-col justify-end select-none"
+    style="
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+      padding-left: max(0.65rem, env(safe-area-inset-left, 0px));
+      padding-right: max(0.65rem, env(safe-area-inset-right, 0px));
+    "
+    aria-label="Contrôles tactiles MS-DOS"
+  >
+    <input
+      ref="hiddenKeyboardInput"
+      type="text"
+      autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      class="sr-only"
+      aria-label="Saisie clavier virtuel MS-DOS"
+      @input="handleVirtualInput"
+    />
+
+    <!-- Full-screen transparent relative trackpad over the game -->
+    <div
+      v-if="activeTab === 'trackpad'"
+      role="application"
+      aria-label="Trackpad tactile relatif MS-DOS"
+      class="trackpad-surface pointer-events-auto absolute inset-0 z-0"
+      @pointerdown="handleTrackpadDown"
+      @pointermove="handleTrackpadMove"
+      @pointerup="handleTrackpadUp"
+      @pointercancel="handleTrackpadUp"
+    />
+
+    <!-- Floating directional pad overlay (landscape Pad mode) -->
+    <div
+      v-if="activeTab === 'pad'"
+      class="pointer-events-none relative z-10 my-auto flex items-center justify-between px-2"
+    >
+      <div class="pointer-events-auto grid grid-cols-3 gap-1.5 rounded-2xl bg-dark/55 p-2 backdrop-blur-sm">
+        <span aria-hidden="true" />
+        <button
+          type="button"
+          class="dos-key"
+          :class="{ 'is-active': activeKeys.up }"
+          aria-label="Flèche Haut"
+          @pointerdown="pressKey(UP_KEY, $event)"
+          @pointerup="releaseKey(UP_KEY, $event)"
+          @pointercancel="releaseKey(UP_KEY, $event)"
+          @lostpointercapture="releaseKey(UP_KEY)"
+        >
+          ▲
+        </button>
+        <span aria-hidden="true" />
+        <button
+          type="button"
+          class="dos-key"
+          :class="{ 'is-active': activeKeys.left }"
+          aria-label="Flèche Gauche"
+          @pointerdown="pressKey(LEFT_KEY, $event)"
+          @pointerup="releaseKey(LEFT_KEY, $event)"
+          @pointercancel="releaseKey(LEFT_KEY, $event)"
+          @lostpointercapture="releaseKey(LEFT_KEY)"
+        >
+          ◀
+        </button>
+        <button
+          type="button"
+          class="dos-key"
+          :class="{ 'is-active': activeKeys.down }"
+          aria-label="Flèche Bas"
+          @pointerdown="pressKey(DOWN_KEY, $event)"
+          @pointerup="releaseKey(DOWN_KEY, $event)"
+          @pointercancel="releaseKey(DOWN_KEY, $event)"
+          @lostpointercapture="releaseKey(DOWN_KEY)"
+        >
+          ▼
+        </button>
+        <button
+          type="button"
+          class="dos-key"
+          :class="{ 'is-active': activeKeys.right }"
+          aria-label="Flèche Droite"
+          @pointerdown="pressKey(RIGHT_KEY, $event)"
+          @pointerup="releaseKey(RIGHT_KEY, $event)"
+          @pointercancel="releaseKey(RIGHT_KEY, $event)"
+          @lostpointercapture="releaseKey(RIGHT_KEY)"
+        >
+          ▶
+        </button>
+      </div>
+
+      <div class="pointer-events-auto grid grid-cols-2 gap-1.5 rounded-2xl bg-dark/55 p-2 backdrop-blur-sm">
+        <button
+          v-for="spec in profiles[padPreset]"
+          :key="spec.id"
+          type="button"
+          class="dos-action-key"
+          :class="[
+            activeKeys[spec.id] ? 'is-active' : '',
+            spec.accent === 'magenta'
+              ? 'border-neon-magenta/60 text-pink-100'
+              : spec.accent === 'amber'
+                ? 'border-amber-400/60 text-amber-100'
+                : 'border-neon-cyan/50 text-cyan-100',
+          ]"
+          @pointerdown="pressKey(spec, $event)"
+          @pointerup="releaseKey(spec, $event)"
+          @pointercancel="releaseKey(spec, $event)"
+          @lostpointercapture="releaseKey(spec)"
+        >
+          {{ spec.label }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Floating custom shortcuts overlay (landscape Perso mode) -->
+    <div
+      v-if="activeTab === 'custom' && !landscapeBarCollapsed"
+      class="pointer-events-auto relative z-10 mx-auto mb-1.5 flex max-w-xl flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-dark/80 px-2.5 py-2 backdrop-blur-sm"
+    >
+      <div
+        v-for="shortcut in props.customShortcuts"
+        :key="shortcut.id"
+        class="inline-flex items-center overflow-hidden rounded-lg border border-neon-cyan/50 bg-dark"
+      >
+        <button
+          type="button"
+          class="min-h-0 px-2.5 py-1.5 text-xs font-semibold text-cyan-100"
+          :class="{ 'bg-neon-cyan/35 text-white': activeKeys[shortcut.id] }"
+          @pointerdown="pressKey(shortcut, $event)"
+          @pointerup="releaseKey(shortcut, $event)"
+          @pointercancel="releaseKey(shortcut, $event)"
+          @lostpointercapture="releaseKey(shortcut)"
+        >
+          {{ shortcut.label }}
+        </button>
+        <button
+          v-if="isEditingCustom"
+          type="button"
+          class="min-h-0 border-l border-slate-700 px-2 py-1.5 text-xs text-rose-300"
+          :aria-label="`Supprimer le raccourci ${shortcut.label}`"
+          @click="removeCustomShortcut(shortcut.id)"
+        >
+          ✕
+        </button>
+      </div>
+
+      <span v-if="props.customShortcuts.length === 0" class="text-[11px] text-slate-300">
+        Aucun raccourci — ajoute F5, I, M…
+      </span>
+
+      <button
+        type="button"
+        class="min-h-0 rounded-lg border border-slate-600/80 bg-dark px-2 py-1 text-[11px] text-slate-200"
+        @click="isEditingCustom = !isEditingCustom"
+      >
+        {{ isEditingCustom ? 'OK' : '✎' }}
+      </button>
+
+      <form
+        v-if="isEditingCustom || props.customShortcuts.length === 0"
+        class="flex w-full flex-wrap items-center justify-center gap-1.5 pt-1"
+        @submit.prevent="addCustomShortcut"
+      >
+        <select
+          v-model="newShortcutKey"
+          aria-label="Touche DOS à ajouter"
+          class="min-h-0 rounded-lg border border-slate-600/80 bg-dark px-2 py-1 text-xs text-white"
+        >
+          <option v-for="opt in SHORTCUT_KEY_OPTIONS" :key="opt.code" :value="opt.label">
+            {{ opt.label }}
+          </option>
+        </select>
+        <input
+          v-model="newShortcutLabel"
+          type="text"
+          maxlength="14"
+          placeholder="Libellé"
+          aria-label="Libellé du raccourci"
+          class="min-h-0 w-28 rounded-lg border border-slate-600/80 bg-dark px-2 py-1 text-xs text-white placeholder:text-slate-500"
+        />
+        <button type="submit" class="retro-btn-primary min-h-0 px-2.5 py-1 text-xs">+ Ajouter</button>
+      </form>
+    </div>
+
+    <!-- Compact floating pill bar at bottom of landscape screen -->
+    <div class="relative z-10 flex items-center justify-center">
+      <button
+        v-if="landscapeBarCollapsed"
+        type="button"
+        aria-label="Afficher la barre DOS"
+        class="pointer-events-auto min-h-0 rounded-full border border-neon-cyan/40 bg-dark/75 px-3 py-1 text-[11px] font-medium text-neon-cyan shadow-lg backdrop-blur-sm"
+        @click="landscapeBarCollapsed = false"
+      >
+        ▲ {{ activeTab === 'trackpad' ? 'Trackpad' : activeTab === 'direct' ? 'Direct' : activeTab === 'pad' ? 'Pad' : 'Perso' }}
+      </button>
+
+      <div
+        v-else
+        class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-neon-cyan/30 bg-dark/78 px-2 py-1 shadow-xl backdrop-blur-md"
+      >
+        <button
+          type="button"
+          class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
+          :class="activeTab === 'trackpad' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="activeTab = 'trackpad'"
+        >
+          Trackpad
+        </button>
+        <button
+          type="button"
+          class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
+          :class="activeTab === 'direct' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="activeTab = 'direct'"
+        >
+          Direct
+        </button>
+        <button
+          type="button"
+          class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
+          :class="activeTab === 'pad' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="activeTab = 'pad'"
+        >
+          Pad
+        </button>
+        <button
+          type="button"
+          class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
+          :class="activeTab === 'custom' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="activeTab = 'custom'"
+        >
+          Perso
+        </button>
+
+        <span class="mx-0.5 h-3.5 w-px bg-slate-700" aria-hidden="true" />
+
+        <template v-if="activeTab === 'trackpad' || activeTab === 'direct'">
+          <button
+            type="button"
+            class="min-h-0 rounded-full border px-2 py-1 text-[11px] font-medium"
+            :class="
+              rightClickArmed
+                ? 'border-amber-400 bg-amber-500/30 text-amber-100'
+                : 'border-slate-600/80 bg-dark/80 text-slate-200'
+            "
+            @click="rightClickArmed = !rightClickArmed"
+          >
+            {{ rightClickArmed ? 'Clic D ●' : 'Clic D' }}
+          </button>
+
+          <button
+            v-if="activeTab === 'trackpad'"
+            type="button"
+            class="min-h-0 rounded-full border px-2 py-1 text-[11px] font-medium"
+            :class="
+              dragHeld
+                ? 'border-neon-magenta bg-neon-magenta/30 text-white'
+                : 'border-slate-600/80 bg-dark/80 text-slate-200'
+            "
+            :aria-pressed="dragHeld"
+            @click="toggleDragHold"
+          >
+            Drag
+          </button>
+
+          <button
+            v-if="activeTab === 'trackpad'"
+            type="button"
+            class="min-h-0 rounded-full border border-slate-600/80 bg-dark/80 px-2 py-1 font-mono text-[11px] text-slate-300"
+            title="Sensibilité du trackpad"
+            @click="cycleSensitivity"
+          >
+            ×{{ sensitivity }}
+          </button>
+        </template>
+
+        <button
+          type="button"
+          class="min-h-0 rounded-full border border-slate-600/80 bg-dark/80 px-2 py-1 text-[11px] text-slate-200"
+          @pointerdown="pressKey(ESC_KEY, $event)"
+          @pointerup="releaseKey(ESC_KEY, $event)"
+          @pointercancel="releaseKey(ESC_KEY, $event)"
+          @lostpointercapture="releaseKey(ESC_KEY)"
+        >
+          Échap
+        </button>
+
+        <button
+          type="button"
+          class="min-h-0 rounded-full border border-neon-cyan/45 bg-dark/80 px-2 py-1 text-[11px] text-cyan-100"
+          @pointerdown="pressKey(ENTER_KEY, $event)"
+          @pointerup="releaseKey(ENTER_KEY, $event)"
+          @pointercancel="releaseKey(ENTER_KEY, $event)"
+          @lostpointercapture="releaseKey(ENTER_KEY)"
+        >
+          Entrée
+        </button>
+
+        <button
+          type="button"
+          class="min-h-0 rounded-full border border-slate-600/80 bg-dark/80 px-2 py-1 text-[11px] text-slate-200"
+          aria-label="Ouvrir le clavier virtuel MS-DOS"
+          @click="openMobileKeyboard"
+        >
+          ⌨
+        </button>
+
+        <button
+          type="button"
+          class="min-h-0 rounded-full border border-slate-700 bg-dark/80 px-2 py-1 text-[11px] text-slate-400"
+          aria-label="Masquer la barre DOS"
+          @click="landscapeBarCollapsed = true"
+        >
+          ▾
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PORTRAIT DOCK: below the 4:3 screen (zero overlap) -->
+  <div
+    v-else
     class="dos-controls select-none border-t border-neon-cyan/25 bg-dark-surface/95 px-3 py-2.5"
     style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));"
     aria-label="Contrôles tactiles MS-DOS"
@@ -329,6 +673,14 @@ onBeforeUnmount(() => {
           @click="activeTab = 'trackpad'"
         >
           Trackpad
+        </button>
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 font-medium"
+          :class="activeTab === 'direct' ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-slate-400'"
+          @click="activeTab = 'direct'"
+        >
+          Direct
         </button>
         <button
           type="button"
@@ -390,7 +742,7 @@ onBeforeUnmount(() => {
       <div
         role="application"
         aria-label="Trackpad tactile relatif MS-DOS"
-        class="trackpad-surface flex h-28 w-full flex-col items-center justify-center rounded-xl border border-neon-cyan/35 bg-dark/90 text-center shadow-inner shadow-black/70 sm:h-32"
+        class="trackpad-surface flex h-32 w-full flex-col items-center justify-center rounded-xl border border-neon-cyan/35 bg-dark/90 text-center shadow-inner shadow-black/70 sm:h-36"
         @pointerdown="handleTrackpadDown"
         @pointermove="handleTrackpadMove"
         @pointerup="handleTrackpadUp"
@@ -463,6 +815,35 @@ onBeforeUnmount(() => {
             Entrée
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Mode 1b: Direct Touch on DOS screen -->
+    <div v-else-if="activeTab === 'direct'" class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-xs text-slate-300">
+        Touche directement l'écran du jeu. Active <strong>Clic D</strong> pour le prochain tap.
+      </p>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="dos-action-key min-w-0 border-slate-600/80 px-2.5 text-slate-200"
+          @pointerdown="pressKey(ESC_KEY, $event)"
+          @pointerup="releaseKey(ESC_KEY, $event)"
+          @pointercancel="releaseKey(ESC_KEY, $event)"
+          @lostpointercapture="releaseKey(ESC_KEY)"
+        >
+          Échap
+        </button>
+        <button
+          type="button"
+          class="dos-action-key min-w-0 border-neon-cyan/50 px-2.5 text-cyan-100"
+          @pointerdown="pressKey(ENTER_KEY, $event)"
+          @pointerup="releaseKey(ENTER_KEY, $event)"
+          @pointercancel="releaseKey(ENTER_KEY, $event)"
+          @lostpointercapture="releaseKey(ENTER_KEY)"
+        >
+          Entrée
+        </button>
       </div>
     </div>
 
@@ -648,6 +1029,8 @@ onBeforeUnmount(() => {
 .dos-action-key {
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .dos-key {

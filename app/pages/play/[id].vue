@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCloudAuth } from '~/composables/useCloudAuth'
 import { useConsoleEmulator } from '~/composables/useConsoleEmulator'
 import { useDosEmulator } from '~/composables/useDosEmulator'
@@ -35,12 +35,14 @@ const route = useRoute()
 const gameHash = computed(() => String(route.params.id ?? ''))
 
 const playerShellRef = ref<HTMLElement | null>(null)
+const stageRef = ref<HTMLElement | null>(null)
 const consoleCanvasRef = ref<HTMLCanvasElement | null>(null)
 const dosContainerRef = ref<HTMLDivElement | null>(null)
 
 const game = ref<LibraryGame | null>(null)
 const loadError = ref('')
 const isPortrait = ref(false)
+const headerCollapsedPref = ref<boolean | null>(null)
 const savesDrawerOpen = ref(false)
 const cloudDialogOpen = ref(false)
 const helpDialogOpen = ref(false)
@@ -56,6 +58,10 @@ let toastTimeout: ReturnType<typeof setTimeout> | null = null
 let autoSaveInterval: ReturnType<typeof setInterval> | null = null
 let sessionStartedAt = 0
 let orientationQuery: MediaQueryList | null = null
+let stageResizeObserver: ResizeObserver | null = null
+let resizeRafId: number | null = null
+let wakeLockSentinel: WakeLockSentinel | null = null
+let autoPausedByVisibility = false
 
 const { touchLastPlayed, updateDosConfig, importFiles } = useLibrary()
 const missingRomInputRef = ref<HTMLInputElement | null>(null)
@@ -89,7 +95,7 @@ const {
 } = useFullscreen({
   target: () => playerShellRef.value,
 })
-const { hasPhysicalGamepad, connectedNames, showTouchOverlay } = useGamepad()
+const { hasPhysicalGamepad, connectedNames, isTouchDevice, showTouchOverlay } = useGamepad()
 
 const consoleEmu = useConsoleEmulator()
 const dosEmu = useDosEmulator({
@@ -118,6 +124,16 @@ const errorMessage = computed(
   () =>
     loadError.value || (isDos.value ? dosEmu.errorMessage.value : consoleEmu.errorMessage.value),
 )
+
+const isHeaderCollapsed = computed(() => {
+  if (errorMessage.value || !isReady.value) return false
+  if (headerCollapsedPref.value !== null) return headerCollapsedPref.value
+  return isFullscreen.value || (isTouchDevice.value && !isPortrait.value)
+})
+
+const toggleHeaderCollapsed = () => {
+  headerCollapsedPref.value = !isHeaderCollapsed.value
+}
 
 const activeSlots = computed<readonly SaveSlotId[]>(() =>
   isDos.value ? (['dos'] as const) : (['sram', ...CONSOLE_STATE_SLOTS] as const),
@@ -368,7 +384,7 @@ const handleDosMouseButton = (button: 0 | 1, pressed: boolean) => {
 
 const handleDosMouseClick = (button: 0 | 1) => {
   handleDosMouseButton(button, true)
-  setTimeout(() => handleDosMouseButton(button, false), 75)
+  setTimeout(() => handleDosMouseButton(button, false), 35)
 }
 
 const handleUpdateDosShortcuts = async (shortcuts: DosCustomShortcut[]) => {
@@ -399,7 +415,9 @@ const handleChangeDosExecutable = async (executable: string) => {
 const handleDosContainerPointerDown = (event: PointerEvent) => {
   if (!dosRightClickArmed.value || !isDos.value) return
   const ci = dosEmu.getCommandInterface()
-  const target = event.target instanceof HTMLElement ? event.target : dosContainerRef.value
+  const canvasTarget = dosContainerRef.value?.querySelector('canvas')
+  const target =
+    canvasTarget ?? (event.target instanceof HTMLElement ? event.target : dosContainerRef.value)
   if (!ci?.sendMouseMotion || !ci?.sendMouseButton || !target) return
 
   event.preventDefault()
@@ -408,30 +426,116 @@ const handleDosContainerPointerDown = (event: PointerEvent) => {
   const rect = target.getBoundingClientRect()
   const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)))
   const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)))
+  dosCursorX = x
+  dosCursorY = y
   ci.sendMouseMotion(x, y)
   ci.sendMouseButton(1, true)
   setTimeout(() => {
     ci.sendMouseButton?.(1, false)
     dosRightClickArmed.value = false
-  }, 75)
+  }, 35)
+}
+
+const acquireWakeLock = async () => {
+  if (
+    typeof navigator === 'undefined' ||
+    !('wakeLock' in navigator) ||
+    !navigator.wakeLock?.request ||
+    document.visibilityState !== 'visible' ||
+    wakeLockSentinel
+  ) {
+    return
+  }
+  try {
+    const sentinel = await navigator.wakeLock.request('screen')
+    wakeLockSentinel = sentinel
+    sentinel.addEventListener(
+      'release',
+      () => {
+        if (wakeLockSentinel === sentinel) {
+          wakeLockSentinel = null
+        }
+      },
+      { once: true },
+    )
+  } catch {
+    // Wake Lock unsupported or denied — silently ignore
+  }
+}
+
+const releaseWakeLock = async () => {
+  const current = wakeLockSentinel
+  wakeLockSentinel = null
+  if (current) {
+    await current.release().catch(() => undefined)
+  }
+}
+
+const scheduleConsoleResize = () => {
+  if (isDos.value || !consoleEmu.isReady.value || !stageRef.value) return
+  if (resizeRafId !== null) cancelAnimationFrame(resizeRafId)
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = null
+    if (!stageRef.value || !consoleEmu.isReady.value) return
+    const rect = stageRef.value.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      consoleEmu.resize(rect.width, rect.height)
+    }
+  })
 }
 
 const handleVisibilityChange = () => {
   if (document.visibilityState === 'hidden') {
+    if (!isDos.value && consoleEmu.isReady.value && !consoleEmu.isPaused.value) {
+      consoleEmu.pause()
+      autoPausedByVisibility = true
+    }
     void persistActiveBatterySave(true)
+    void releaseWakeLock()
+  } else if (document.visibilityState === 'visible') {
+    if (autoPausedByVisibility && !isDos.value && consoleEmu.isReady.value) {
+      consoleEmu.resume()
+      autoPausedByVisibility = false
+    }
+    if (isReady.value) {
+      void acquireWakeLock()
+    }
   }
 }
 
 const updateOrientation = () => {
   if (typeof window === 'undefined') return
   isPortrait.value = window.matchMedia('(orientation: portrait)').matches
+  headerCollapsedPref.value = null
+  scheduleConsoleResize()
 }
+
+watch(isReady, (ready) => {
+  if (ready) {
+    void acquireWakeLock()
+    scheduleConsoleResize()
+  } else {
+    void releaseWakeLock()
+  }
+})
+
+watch(isFullscreen, () => {
+  headerCollapsedPref.value = null
+  scheduleConsoleResize()
+})
 
 onMounted(async () => {
   updateOrientation()
   orientationQuery = window.matchMedia('(orientation: portrait)')
   orientationQuery.addEventListener('change', updateOrientation)
   document.addEventListener('visibilitychange', handleVisibilityChange)
+
+  if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
+    stageResizeObserver = new ResizeObserver(() => {
+      scheduleConsoleResize()
+    })
+    stageResizeObserver.observe(stageRef.value)
+  }
 
   await refreshSession()
 
@@ -487,8 +591,12 @@ onMounted(async () => {
 onBeforeUnmount(async () => {
   if (autoSaveInterval) clearInterval(autoSaveInterval)
   if (toastTimeout) clearTimeout(toastTimeout)
+  if (resizeRafId !== null) cancelAnimationFrame(resizeRafId)
+  stageResizeObserver?.disconnect()
+  stageResizeObserver = null
   orientationQuery?.removeEventListener('change', updateOrientation)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  void releaseWakeLock()
 
   if (game.value && sessionStartedAt > 0) {
     const elapsedSeconds = Math.round((Date.now() - sessionStartedAt) / 1000)
@@ -507,10 +615,26 @@ onBeforeUnmount(async () => {
 <template>
   <div
     ref="playerShellRef"
-    class="flex h-dvh w-full flex-col overflow-hidden bg-black text-slate-100"
+    class="player-shell relative flex h-dvh w-full flex-col overflow-hidden bg-black text-slate-100"
   >
+    <!-- Floating reopen button when top bar is collapsed in landscape / fullscreen -->
+    <button
+      v-if="isHeaderCollapsed"
+      type="button"
+      aria-label="Afficher la barre du lecteur"
+      class="fixed z-40 min-h-0 rounded-full border border-neon-cyan/45 bg-dark/75 px-3 py-1.5 text-xs font-semibold text-neon-cyan shadow-lg backdrop-blur-md"
+      style="
+        top: max(0.5rem, env(safe-area-inset-top, 0px));
+        left: max(0.5rem, env(safe-area-inset-left, 0px));
+      "
+      @click="toggleHeaderCollapsed"
+    >
+      ☰
+    </button>
+
     <!-- Compact player top bar -->
     <header
+      v-show="!isHeaderCollapsed"
       class="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neon-cyan/20 bg-dark/95 px-2.5 py-2 backdrop-blur-sm"
       style="
         padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
@@ -628,16 +752,30 @@ onBeforeUnmount(async () => {
         >
           {{ isFullscreen ? '⤓' : '⤢' }}
         </button>
+
+        <button
+          v-if="isReady"
+          type="button"
+          class="retro-btn-secondary px-2.5 py-1.5 text-xs"
+          aria-label="Masquer la barre du lecteur"
+          title="Masquer la barre du lecteur"
+          @click="toggleHeaderCollapsed"
+        >
+          ▲
+        </button>
       </div>
     </header>
 
     <!-- Emulator stage + adaptive portrait/landscape controls -->
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div
+        ref="stageRef"
         class="relative flex items-center justify-center bg-black"
         :class="
           isPortrait && showTouchOverlay
-            ? 'w-full shrink-0 basis-[44dvh] max-h-[52dvh]'
+            ? isDos
+              ? 'w-full shrink-0 basis-[42dvh] max-h-[50dvh]'
+              : 'w-full shrink-0 basis-[44dvh] max-h-[52dvh]'
             : 'min-h-0 flex-1'
         "
       >
@@ -708,10 +846,27 @@ onBeforeUnmount(async () => {
           mode="landscape"
           :accent-color="system.accentColor"
           :is-fast-forward="consoleEmu.isFastForward.value"
+          :header-collapsed="isHeaderCollapsed"
           @button-change="consoleEmu.pressButton"
           @quick-save="handleQuickSave"
           @quick-load="handleQuickLoad"
           @toggle-fast-forward="consoleEmu.toggleFastForward()"
+        />
+
+        <!-- Landscape full-screen transparent trackpad & floating pill (MS-DOS) -->
+        <DosVirtualControls
+          v-if="isDos && showTouchOverlay && !isPortrait && isReady"
+          v-model:right-click-armed="dosRightClickArmed"
+          mode="landscape"
+          :custom-shortcuts="game?.dosShortcuts ?? []"
+          :executables="game?.dosExecutables ?? []"
+          :active-executable="game?.dosExecutable ?? ''"
+          @send-key="dosEmu.sendKey"
+          @mouse-move="handleDosMouseMove"
+          @mouse-click="handleDosMouseClick"
+          @mouse-button="handleDosMouseButton"
+          @update-shortcuts="handleUpdateDosShortcuts"
+          @change-executable="handleChangeDosExecutable"
         />
       </div>
 
@@ -728,10 +883,11 @@ onBeforeUnmount(async () => {
         @toggle-fast-forward="consoleEmu.toggleFastForward()"
       />
 
-      <!-- DOS touch dock (trackpad, pad, custom shortcuts) -->
+      <!-- Portrait DOS touch dock below screen (trackpad, direct, pad, custom shortcuts) -->
       <DosVirtualControls
-        v-if="isDos && showTouchOverlay"
+        v-if="isDos && showTouchOverlay && isPortrait"
         v-model:right-click-armed="dosRightClickArmed"
+        mode="portrait"
         :custom-shortcuts="game?.dosShortcuts ?? []"
         :executables="game?.dosExecutables ?? []"
         :active-executable="game?.dosExecutable ?? ''"
@@ -776,6 +932,11 @@ onBeforeUnmount(async () => {
 </template>
 
 <style scoped>
+.player-shell {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
 .emulator-canvas {
   image-rendering: pixelated;
   touch-action: none;
