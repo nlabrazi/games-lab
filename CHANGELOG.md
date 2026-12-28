@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.4.0] - 2026-12-28
+
+### Added
+
+- **True MS-DOS Direct Tap-to-Click Mode (`app/utils/dos-mouse.ts`, `DosVirtualControls.vue`, `play/[id].vue`)**:
+  - Replaced `js-dos` native pass-through touch handling (which applied an erroneous virtual letterbox offset when `renderAspect: 'Fit'` stretched the WebGL canvas on 20:9 smartphones and fired `motion + down` in the same tick) with a dedicated full-screen `Direct` surface in landscape and capture-phase touch handler in portrait
+  - Projects viewport taps linearly onto the rendered `<canvas>` rectangle with 1% edge snapping, enforces DOSBox `motion -> settle (30 ms) -> press -> hold (50 ms) -> release` timing so `INT 33h` games such as *Lands of Lore* always click at the tapped coordinates, supports 2-finger right-click and tap ripple feedback (`prefers-reduced-motion` compliant), and persists per-game `dosMouseMode` (`direct` default / `trackpad`) locally and via `/api/library`
+
+### Fixed
+
+- **MS-DOS & SRAM Cloud Save Continuity (`useDosEmulator.ts`, `dos-zip.ts`, `save-store.ts`, `play/[id].vue`)**:
+  - Switched MS-DOS persistence to call `ci.persist(true)` directly and ignore directory-only change ZIPs (`hasMeaningfulDosSaveChanges`) as well as unchanged content signatures (`computeDosSaveContentSignature`), eliminating misleading `js-dos` `"Saved in cloud"` green toasts and redundant 60-second uploads when no in-game save exists on `C:`
+  - Auto-pulls newer primary cloud saves (`dos` / `sram`) on launch without clobbering unsynced local progress (`shouldAutoPullCloudSlot`), and reloads the emulator immediately with `persistFirst = false` after manual `☁ Récupérer` or save import so pulled saves are never overwritten on exit
+
 ## [v1.3.0] - 2026-12-24
 
 ### Added
