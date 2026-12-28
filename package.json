@@ -27,7 +27,7 @@
     "fflate": "^0.8.4",
     "nostalgist": "^0.23.0",
     "nuxt": "^4.7.1",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@nlabrazi/config-biome": "^0.2.1",
