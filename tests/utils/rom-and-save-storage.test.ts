@@ -20,6 +20,7 @@ import {
   pushSlotToCloud,
   reconcileGameSaves,
   saveLocalSlot,
+  shouldAutoPullCloudSlot,
 } from '../../app/utils/save-store'
 
 const clearIndexedDb = () =>
@@ -219,5 +220,93 @@ describe('rom-storage & save-store', () => {
 
     await deleteLocalSlot(hash, 'sram')
     expect(await loadLocalSlot(hash, 'sram')).toBeNull()
+  })
+
+  it('auto-pulls cloud primary slots when absent, newer, or replacing an empty DOS archive without clobbering unsynced local changes', () => {
+    const hash = 'f'.repeat(64)
+    const cloudMeta = {
+      gameHash: hash,
+      slot: 'dos' as const,
+      size: 82_000,
+      sha256: 'cloud-sha-2',
+      updatedAt: '2026-12-28T22:00:00.000Z',
+      encoding: 'gzip' as const,
+    }
+    const realDosZip = zipSync({ 'LandsOL/_SAVE000.DAT': strToU8('REAL-SAVE') })
+    const emptyDosZip = zipSync({ 'LandsOL/': new Uint8Array(0) })
+
+    // Missing locally -> pull
+    expect(shouldAutoPullCloudSlot(null, cloudMeta)).toBe(true)
+    expect(shouldAutoPullCloudSlot(null, null)).toBe(false)
+
+    // Empty DOS directory-only archive locally -> pull real cloud save
+    expect(
+      shouldAutoPullCloudSlot(
+        {
+          key: `${hash}:dos`,
+          gameHash: hash,
+          slot: 'dos',
+          data: emptyDosZip,
+          sha256: 'local-empty',
+          updatedAt: '2026-12-28T22:05:00.000Z',
+          sizeBytes: emptyDosZip.byteLength,
+        },
+        cloudMeta,
+      ),
+    ).toBe(true)
+
+    // Unchanged since previous sync and cloud moved ahead -> pull
+    expect(
+      shouldAutoPullCloudSlot(
+        {
+          key: `${hash}:dos`,
+          gameHash: hash,
+          slot: 'dos',
+          data: realDosZip,
+          sha256: 'local-real',
+          updatedAt: '2026-12-28T21:00:00.000Z',
+          sizeBytes: realDosZip.byteLength,
+          syncedSha256: 'cloud-sha-1',
+          syncedAt: '2026-12-28T21:00:00.000Z',
+        },
+        cloudMeta,
+      ),
+    ).toBe(true)
+
+    // Already in sync -> do not pull
+    expect(
+      shouldAutoPullCloudSlot(
+        {
+          key: `${hash}:dos`,
+          gameHash: hash,
+          slot: 'dos',
+          data: realDosZip,
+          sha256: 'local-real',
+          updatedAt: '2026-12-28T22:00:00.000Z',
+          sizeBytes: realDosZip.byteLength,
+          syncedSha256: 'cloud-sha-2',
+          syncedAt: '2026-12-28T22:00:00.000Z',
+        },
+        cloudMeta,
+      ),
+    ).toBe(false)
+
+    // Locally modified since last sync -> do not clobber automatically
+    expect(
+      shouldAutoPullCloudSlot(
+        {
+          key: `${hash}:dos`,
+          gameHash: hash,
+          slot: 'dos',
+          data: realDosZip,
+          sha256: 'local-modified',
+          updatedAt: '2026-12-28T22:10:00.000Z',
+          sizeBytes: realDosZip.byteLength,
+          syncedSha256: 'cloud-sha-1',
+          syncedAt: '2026-12-28T21:00:00.000Z',
+        },
+        cloudMeta,
+      ),
+    ).toBe(false)
   })
 })

@@ -220,6 +220,13 @@ onBeforeUnmount(() => {
       </div>
 
       <p
+        v-if="props.isDos"
+        class="mt-3 rounded-lg border border-neon-cyan/30 bg-neon-cyan/10 px-3 py-2 text-xs text-cyan-100"
+      >
+        Astuce MS-DOS : sauvegarde d'abord dans le menu interne du jeu, puis Games Lab synchronise automatiquement les fichiers du disque C:.
+      </p>
+
+      <p
         v-if="props.statusMessage"
         role="status"
         class="mt-3 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-100"

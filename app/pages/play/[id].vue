@@ -29,6 +29,7 @@ import {
   pushSlotToCloud,
   reconcileGameSaves,
   saveLocalSlot,
+  shouldAutoPullCloudSlot,
 } from '~/utils/save-store'
 
 const route = useRoute()
@@ -104,11 +105,16 @@ const dosEmu = useDosEmulator({
     if (cloudAuthenticated.value && game.value) {
       const local = await loadLocalSlot(game.value.gameHash, 'dos')
       if (local) {
-        await pushSlotToCloud(local, {
-          gameTitle: game.value.title,
-          systemId: game.value.systemId,
-        }).catch(() => undefined)
-        await refreshSaveSummaries()
+        try {
+          await pushSlotToCloud(local, {
+            gameTitle: game.value.title,
+            systemId: game.value.systemId,
+          })
+          await refreshSaveSummaries()
+          showToast('Sauvegarde MS-DOS synchronisée ☁')
+        } catch {
+          // Keep local save when offline or on cloud conflict
+        }
       }
     }
   },
@@ -197,8 +203,12 @@ const handleSaveSlot = async (slot: SaveSlotId) => {
     let record: LocalSaveRecord | null = null
 
     if (slot === 'dos') {
-      const data = await dosEmu.saveNow()
-      if (!data) throw new Error('Aucune modification MS-DOS à enregistrer.')
+      const data = await dosEmu.saveNow({ force: true, notify: false })
+      if (!data) {
+        throw new Error(
+          "Aucune sauvegarde détectée sur le disque C:. Sauvegarde d'abord dans le menu du jeu avant d'enregistrer ici.",
+        )
+      }
       record = await loadLocalSlot(game.value.gameHash, 'dos')
     } else if (slot === 'sram') {
       const sram = await consoleEmu.captureSram()
@@ -286,11 +296,27 @@ const handleImportSlot = async (slot: SaveSlotId, file: File) => {
     })
     if (!isDos.value && slot !== 'sram' && isReady.value) {
       await consoleEmu.restoreState(bytes)
+    } else if (
+      isDos.value &&
+      slot === 'dos' &&
+      dosContainerRef.value &&
+      cachedDosRomBytes &&
+      game.value
+    ) {
+      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+    } else if (
+      !isDos.value &&
+      slot === 'sram' &&
+      consoleCanvasRef.value &&
+      cachedConsoleRomBytes &&
+      game.value
+    ) {
+      await consoleEmu.start(consoleCanvasRef.value, game.value, cachedConsoleRomBytes, bytes)
     }
     await refreshSaveSummaries()
     drawerStatusMessage.value =
       slot === 'sram' || slot === 'dos'
-        ? 'Sauvegarde importée. Relance le jeu pour appliquer la nouvelle SRAM/disquette.'
+        ? 'Sauvegarde importée et rechargée.'
         : 'État importé et chargé.'
   } catch (error) {
     drawerErrorMessage.value =
@@ -335,7 +361,32 @@ const handlePullCloud = async (slot: SaveSlotId) => {
     await refreshSaveSummaries()
     if (!isDos.value && slot !== 'sram' && isReady.value) {
       await consoleEmu.restoreState(pulled.data)
+      savesDrawerOpen.value = false
       drawerStatusMessage.value = 'Sauvegarde cloud récupérée et chargée.'
+      showToast(`Slot ${slot} chargé depuis le cloud`)
+    } else if (
+      isDos.value &&
+      slot === 'dos' &&
+      dosContainerRef.value &&
+      cachedDosRomBytes &&
+      game.value
+    ) {
+      // Restart DOSBox with persistFirst=false so the pulled save is applied immediately without being overwritten
+      savesDrawerOpen.value = false
+      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+      drawerStatusMessage.value = 'Sauvegarde disque MS-DOS récupérée et rechargée.'
+      showToast('Sauvegarde MS-DOS chargée ☁')
+    } else if (
+      !isDos.value &&
+      slot === 'sram' &&
+      consoleCanvasRef.value &&
+      cachedConsoleRomBytes &&
+      game.value
+    ) {
+      savesDrawerOpen.value = false
+      await consoleEmu.start(consoleCanvasRef.value, game.value, cachedConsoleRomBytes, pulled.data)
+      drawerStatusMessage.value = 'Sauvegarde SRAM cloud récupérée et rechargée.'
+      showToast('Sauvegarde SRAM chargée ☁')
     } else {
       drawerStatusMessage.value =
         'Sauvegarde cloud récupérée en local. Relance le jeu si besoin pour charger cette SRAM.'
@@ -366,6 +417,7 @@ const handleQuickLoad = () => handleLoadSlot('slot-1')
 let dosCursorX = 0.5
 let dosCursorY = 0.5
 let cachedDosRomBytes: Uint8Array | null = null
+let cachedConsoleRomBytes: Uint8Array | null = null
 
 const handleDosMouseMove = (dx: number, dy: number) => {
   const ci = dosEmu.getCommandInterface()
@@ -555,17 +607,15 @@ onMounted(async () => {
 
   await refreshSaveSummaries()
 
-  // Auto-pull initial SRAM / DOS save from cloud if no local save exists yet
+  // Auto-pull initial or newer SRAM / DOS save from cloud without overwriting unsynced local progress
   const primarySlot: SaveSlotId =
     getSystemDefinition(found.systemId).engine === 'jsdos' ? 'dos' : 'sram'
   let initialPrimarySave = await loadLocalSlot(found.gameHash, primarySlot)
-  if (
-    !initialPrimarySave &&
-    cloudAuthenticated.value &&
-    cloudSaves.value.some((s) => s.slot === primarySlot)
-  ) {
-    initialPrimarySave = await pullSlotFromCloud(found.gameHash, primarySlot).catch(() => null)
-    if (initialPrimarySave) {
+  const cloudPrimaryMeta = cloudSaves.value.find((s) => s.slot === primarySlot) ?? null
+  if (cloudAuthenticated.value && shouldAutoPullCloudSlot(initialPrimarySave, cloudPrimaryMeta)) {
+    const pulled = await pullSlotFromCloud(found.gameHash, primarySlot).catch(() => null)
+    if (pulled) {
+      initialPrimarySave = pulled
       showToast('Sauvegarde cloud récupérée')
       await refreshSaveSummaries()
     }
@@ -580,6 +630,7 @@ onMounted(async () => {
       await dosEmu.start(dosContainerRef.value, found, romBytes)
     }
   } else if (consoleCanvasRef.value) {
+    cachedConsoleRomBytes = romBytes
     await consoleEmu.start(consoleCanvasRef.value, found, romBytes, initialPrimarySave?.data)
   }
 
