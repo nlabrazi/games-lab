@@ -6,6 +6,7 @@ import type {
   SlotSyncSummary,
   SystemId,
 } from '~/types/emulator'
+import { hasMeaningfulDosSaveChanges } from './dos-zip'
 import { compressPayload, computeSha256Hex, decompressPayload } from './game-hash'
 import { openGamesLabDb, SAVES_STORE } from './rom-storage'
 
@@ -322,4 +323,33 @@ export const reconcileGameSaves = (
 
     return { slot, status: 'in-sync', local, cloud }
   })
+}
+
+/**
+ * Determines whether a primary cloud slot (`dos` or `sram`) should be pulled automatically
+ * before launching the emulator, without overwriting unsynced local progress.
+ */
+export const shouldAutoPullCloudSlot = (
+  local: LocalSaveRecord | null,
+  cloud: CloudSaveMeta | null,
+): boolean => {
+  if (!cloud) return false
+  if (!local) return true
+
+  // Replace stale empty DOS directory-only archives with a real cloud save
+  if (local.slot === 'dos' && !hasMeaningfulDosSaveChanges(local.data)) {
+    return true
+  }
+
+  const localUnchangedSinceSync = Boolean(local.syncedSha256 && local.syncedAt === local.updatedAt)
+  if (localUnchangedSinceSync && local.syncedSha256 !== cloud.sha256) {
+    return true
+  }
+
+  // Never synced locally yet, and the cloud version is strictly newer
+  if (!local.syncedSha256 && cloud.updatedAt > local.updatedAt) {
+    return true
+  }
+
+  return false
 }

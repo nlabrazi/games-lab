@@ -75,6 +75,8 @@ export interface DosCustomShortcut {
 
 export type DosCyclesPreset = 'auto' | 'fixed 8000' | 'fixed 15000' | 'fixed 25000' | 'max'
 
+export type DosMouseMode = 'direct' | 'trackpad'
+
 export interface CloudLibraryEntry {
   gameHash: string
   title: string
@@ -94,6 +96,7 @@ export interface CloudLibraryEntry {
   dosAutoexec?: string
   dosMountCdrom?: boolean
   dosCycles?: DosCyclesPreset
+  dosMouseMode?: DosMouseMode
   dosShortcuts?: DosCustomShortcut[]
   cloudSaveSlots?: SaveSlotId[]
   cloudSaveUpdatedAt?: string
@@ -124,6 +127,7 @@ export interface LibraryGame {
   dosAutoexec?: string
   dosMountCdrom?: boolean
   dosCycles?: DosCyclesPreset
+  dosMouseMode?: DosMouseMode
   dosShortcuts?: DosCustomShortcut[]
 }
 

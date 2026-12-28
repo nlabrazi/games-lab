@@ -2,10 +2,12 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
   buildDosboxConf,
+  computeDosSaveContentSignature,
   DEFAULT_DOS_CYCLES,
   DOS_PROMPT_SENTINEL,
   extractCueBundleEntries,
   extractZipEntry,
+  hasMeaningfulDosSaveChanges,
   inspectZipArchive,
   normalizeDosCycles,
   packageCueBundleAsZip,
@@ -212,5 +214,31 @@ describe('dos-zip inspection and bundling', () => {
       cdImagePath: 'GAME.ISO',
     })
     expect(isoConf).toContain('imgmount d "GAME.ISO" -t iso')
+  })
+
+  it('ignores directory-only DOS changes archives and computes timestamp-independent signatures', async () => {
+    const directoryOnlyZip = zipSync({ 'LandsOL/': new Uint8Array(0) })
+    expect(hasMeaningfulDosSaveChanges(directoryOnlyZip)).toBe(false)
+    expect(await computeDosSaveContentSignature(directoryOnlyZip)).toBeNull()
+    expect(hasMeaningfulDosSaveChanges(new Uint8Array([1, 2, 3]))).toBe(false)
+
+    const saveZipA = zipSync({
+      'LandsOL/': new Uint8Array(0),
+      'LandsOL/_SAVE000.DAT': [strToU8('SAVE-DATA-1'), { mtime: new Date('2026-12-28T10:00:00Z') }],
+    })
+    const saveZipB = zipSync({
+      'LandsOL/_SAVE000.DAT': [strToU8('SAVE-DATA-1'), { mtime: new Date('2026-12-28T11:30:00Z') }],
+    })
+    const saveZipModified = zipSync({
+      'LandsOL/_SAVE000.DAT': [strToU8('SAVE-DATA-2'), { mtime: new Date('2026-12-28T11:30:00Z') }],
+    })
+
+    expect(hasMeaningfulDosSaveChanges(saveZipA)).toBe(true)
+    const sigA = await computeDosSaveContentSignature(saveZipA)
+    const sigB = await computeDosSaveContentSignature(saveZipB)
+    const sigMod = await computeDosSaveContentSignature(saveZipModified)
+    expect(sigA).toBeTruthy()
+    expect(sigA).toBe(sigB)
+    expect(sigMod).not.toBe(sigA)
   })
 })

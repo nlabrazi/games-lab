@@ -1,6 +1,7 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { detectSystemFromFileName } from '~/data/systems'
 import type { DosCyclesPreset, SystemId } from '~/types/emulator'
+import { computeSha256Hex } from './game-hash'
 
 export const DOS_PROMPT_SENTINEL = '__DOS_PROMPT__'
 
@@ -132,6 +133,62 @@ export const listZipEntries = (zipBytes: Uint8Array): string[] => {
     },
   })
   return entries
+}
+
+/**
+ * Returns true when a js-dos changes archive contains at least one real file
+ * (ignoring empty directory entries such as `LandsOL/` emitted by DOSBox on boot).
+ */
+export const hasMeaningfulDosSaveChanges = (zipBytes: Uint8Array | null | undefined): boolean => {
+  if (!zipBytes || zipBytes.byteLength < 22) return false
+  try {
+    return listZipEntries(zipBytes).length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Computes a deterministic SHA-256 over the sorted file entries and contents
+ * inside a js-dos changes ZIP, independent of ZIP header timestamps.
+ * Returns null when the archive contains no real files.
+ */
+export const computeDosSaveContentSignature = async (
+  zipBytes: Uint8Array | null | undefined,
+): Promise<string | null> => {
+  if (!zipBytes || zipBytes.byteLength < 22) return null
+
+  let entries: Record<string, Uint8Array>
+  try {
+    entries = unzipSync(zipBytes, {
+      filter: (file) => isSafeZipEntry(file.name),
+    })
+  } catch {
+    return null
+  }
+
+  const sortedNames = Object.keys(entries).sort()
+  if (sortedNames.length === 0) return null
+
+  const parts: Uint8Array[] = []
+  let totalLength = 0
+  for (const name of sortedNames) {
+    const fileData = entries[name]
+    if (!fileData) continue
+    const header = strToU8(`${name}\0${fileData.byteLength}\0`)
+    parts.push(header, fileData)
+    totalLength += header.byteLength + fileData.byteLength
+  }
+
+  if (totalLength === 0) return null
+  const combined = new Uint8Array(totalLength)
+  let offset = 0
+  for (const part of parts) {
+    combined.set(part, offset)
+    offset += part.byteLength
+  }
+
+  return computeSha256Hex(combined)
 }
 
 const normalizeToken = (value: string): string =>

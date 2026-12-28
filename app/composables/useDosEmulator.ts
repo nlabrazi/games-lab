@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { LibraryGame } from '~/types/emulator'
-import { prepareDosBundleBytes } from '~/utils/dos-zip'
+import { computeDosSaveContentSignature, prepareDosBundleBytes } from '~/utils/dos-zip'
 import { loadLocalSlot, saveLocalSlot } from '~/utils/save-store'
 
 interface DosFsChanges {
@@ -85,6 +85,29 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
   let commandInterface: DosCommandInterface | null = null
   let objectUrl: string | null = null
   let activeGameHash = ''
+  let lastPersistedSignature: string | null = null
+
+  const persistBundleIfMeaningful = async (
+    bundle: Uint8Array,
+    options: { force?: boolean; notify?: boolean } = {},
+  ): Promise<Uint8Array | null> => {
+    if (!activeGameHash || !bundle || bundle.byteLength === 0) return null
+    const signature = await computeDosSaveContentSignature(bundle)
+    if (!signature) return null
+    if (!options.force && signature === lastPersistedSignature) {
+      return null
+    }
+    lastPersistedSignature = signature
+    await saveLocalSlot({
+      gameHash: activeGameHash,
+      slot: 'dos',
+      data: bundle,
+    })
+    if (options.notify !== false) {
+      await callbacks.onSavePersisted?.(bundle)
+    }
+    return bundle
+  }
 
   const ensureAssets = async () => {
     if (!assetsPromise) {
@@ -108,6 +131,7 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     errorMessage.value = ''
     statusMessage.value = 'Chargement du lecteur MS-DOS...'
     activeGameHash = game.gameHash
+    lastPersistedSignature = null
 
     try {
       await ensureAssets()
@@ -141,16 +165,14 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
           urlToKey: () => game.gameHash,
           pull: async () => {
             const local = await loadLocalSlot(game.gameHash, 'dos')
-            return local?.data ?? null
+            if (!local?.data) return null
+            const signature = await computeDosSaveContentSignature(local.data)
+            if (!signature) return null
+            lastPersistedSignature = signature
+            return local.data
           },
           push: async (_key: string, bundle: Uint8Array) => {
-            if (!bundle || bundle.byteLength === 0) return
-            await saveLocalSlot({
-              gameHash: game.gameHash,
-              slot: 'dos',
-              data: bundle,
-            })
-            await callbacks.onSavePersisted?.(bundle)
+            await persistBundleIfMeaningful(bundle)
           },
         },
         onEvent: (event, arg) => {
@@ -175,8 +197,17 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     }
   }
 
-  const saveNow = async (): Promise<Uint8Array | null> => {
+  const saveNow = async (
+    options: { force?: boolean; notify?: boolean } = {},
+  ): Promise<Uint8Array | null> => {
     if (!dosInstance || !isReady.value || !activeGameHash) return null
+    // Call ci.persist(true) directly to avoid js-dos's misleading built-in "Saved in cloud" toast
+    // on empty directory-only archives, and only persist when real files changed on C:.
+    if (commandInterface?.persist) {
+      const changes = await commandInterface.persist(true)
+      if (!changes || changes.byteLength === 0) return null
+      return persistBundleIfMeaningful(changes, options)
+    }
     if (dosInstance.save) {
       await dosInstance.save()
       const saved = await loadLocalSlot(activeGameHash, 'dos')
@@ -186,14 +217,6 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
       await dosInstance.layers.save()
       const saved = await loadLocalSlot(activeGameHash, 'dos')
       return saved?.data ?? null
-    }
-    if (commandInterface?.persist) {
-      const changes = await commandInterface.persist(true)
-      if (changes && changes.byteLength > 0) {
-        await saveLocalSlot({ gameHash: activeGameHash, slot: 'dos', data: changes })
-        await callbacks.onSavePersisted?.(changes)
-        return changes
-      }
     }
     return null
   }
@@ -215,6 +238,7 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
 
     dosInstance = null
     commandInterface = null
+    lastPersistedSignature = null
     isReady.value = false
     isLoading.value = false
 

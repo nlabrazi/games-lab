@@ -320,6 +320,7 @@ export const updateLibraryGame = async (
       | 'dosAutoexec'
       | 'dosMountCdrom'
       | 'dosCycles'
+      | 'dosMouseMode'
       | 'dosShortcuts'
     >
   >,

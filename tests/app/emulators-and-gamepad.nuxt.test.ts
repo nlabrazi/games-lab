@@ -387,10 +387,17 @@ describe('useDosEmulator', () => {
     vi.restoreAllMocks()
   })
 
-  it('mounts BYOR .jsdos bytes, triggers save callback on push, and revokes blob URL on stop', async () => {
+  it('mounts BYOR .jsdos bytes, ignores directory-only saves, deduplicates real saves via ci.persist, and revokes blob URL on stop', async () => {
     const onSavePersisted = vi.fn()
     const stopSpy = vi.fn().mockResolvedValue(undefined)
-    let capturedPush: ((key: string, bundle: Uint8Array) => Promise<void>) | undefined
+    const emptyDirZip = zipSync({ 'LandsOL/': new Uint8Array(0) })
+    const realSaveZip = zipSync({ 'LandsOL/_SAVE000.DAT': strToU8('SAVE-1') })
+    const persistMock = vi
+      .fn<() => Promise<Uint8Array>>()
+      .mockResolvedValueOnce(emptyDirZip)
+      .mockResolvedValueOnce(realSaveZip)
+      .mockResolvedValueOnce(realSaveZip)
+      .mockResolvedValueOnce(realSaveZip)
 
     const script = document.createElement('script')
     script.src = 'https://v8.js-dos.com/latest/js-dos.js'
@@ -400,13 +407,9 @@ describe('useDosEmulator', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-dos-bundle')
 
     window.Dos = vi.fn((_el, options) => {
-      capturedPush = options.fsChanges?.push
-      options.onEvent?.('ci-ready', { sendKeyEvent: vi.fn() })
+      options.onEvent?.('ci-ready', { sendKeyEvent: vi.fn(), persist: persistMock })
       return {
-        save: async () => {
-          await capturedPush?.('key', new Uint8Array([7, 7, 7]))
-          return true
-        },
+        save: vi.fn().mockResolvedValue(true),
         stop: stopSpy,
       }
     })
@@ -426,9 +429,23 @@ describe('useDosEmulator', () => {
     expect(ok).toBe(true)
     expect(api.isReady.value).toBe(true)
 
+    // 1. Directory-only changes archive is skipped (no false save / cloud push)
+    expect(await api.saveNow()).toBeNull()
+    expect(onSavePersisted).not.toHaveBeenCalled()
+
+    // 2. Real in-game save file is persisted and triggers callback
     const saved = await api.saveNow()
-    expect(saved).toEqual(new Uint8Array([7, 7, 7]))
-    expect(onSavePersisted).toHaveBeenCalledWith(new Uint8Array([7, 7, 7]))
+    expect(saved).toEqual(realSaveZip)
+    expect(onSavePersisted).toHaveBeenCalledTimes(1)
+    expect(onSavePersisted).toHaveBeenCalledWith(realSaveZip)
+
+    // 3. Unchanged content on next autosave tick is deduplicated
+    expect(await api.saveNow()).toBeNull()
+    expect(onSavePersisted).toHaveBeenCalledTimes(1)
+
+    // 4. Manual force save with notify: false persists without firing duplicate callback
+    expect(await api.saveNow({ force: true, notify: false })).toEqual(realSaveZip)
+    expect(onSavePersisted).toHaveBeenCalledTimes(1)
 
     await api.stop(false)
     expect(stopSpy).toHaveBeenCalledTimes(1)

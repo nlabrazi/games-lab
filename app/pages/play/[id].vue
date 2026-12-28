@@ -10,11 +10,19 @@ import { getSystemDefinition } from '~/data/systems'
 import type {
   CloudSaveMeta,
   DosCustomShortcut,
+  DosMouseMode,
   LibraryGame,
   LocalSaveRecord,
   SaveSlotId,
   SlotSyncSummary,
 } from '~/types/emulator'
+import {
+  createDosDirectClickScheduler,
+  DOS_DIRECT_MOTION_SETTLE_MS,
+  DOS_DIRECT_TAP_MAX_DURATION_MS,
+  DOS_DIRECT_TAP_MAX_MOVE_PX,
+  projectClientPointToCanvas,
+} from '~/utils/dos-mouse'
 import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 import { getLibraryGame, readRomBinary } from '~/utils/rom-storage'
 import {
@@ -29,6 +37,7 @@ import {
   pushSlotToCloud,
   reconcileGameSaves,
   saveLocalSlot,
+  shouldAutoPullCloudSlot,
 } from '~/utils/save-store'
 
 const route = useRoute()
@@ -47,6 +56,7 @@ const savesDrawerOpen = ref(false)
 const cloudDialogOpen = ref(false)
 const helpDialogOpen = ref(false)
 const dosRightClickArmed = ref(false)
+const dosMouseMode = ref<DosMouseMode>('direct')
 const toastMessage = ref('')
 const drawerStatusMessage = ref('')
 const drawerErrorMessage = ref('')
@@ -104,11 +114,16 @@ const dosEmu = useDosEmulator({
     if (cloudAuthenticated.value && game.value) {
       const local = await loadLocalSlot(game.value.gameHash, 'dos')
       if (local) {
-        await pushSlotToCloud(local, {
-          gameTitle: game.value.title,
-          systemId: game.value.systemId,
-        }).catch(() => undefined)
-        await refreshSaveSummaries()
+        try {
+          await pushSlotToCloud(local, {
+            gameTitle: game.value.title,
+            systemId: game.value.systemId,
+          })
+          await refreshSaveSummaries()
+          showToast('Sauvegarde MS-DOS synchronisée ☁')
+        } catch {
+          // Keep local save when offline or on cloud conflict
+        }
       }
     }
   },
@@ -197,8 +212,12 @@ const handleSaveSlot = async (slot: SaveSlotId) => {
     let record: LocalSaveRecord | null = null
 
     if (slot === 'dos') {
-      const data = await dosEmu.saveNow()
-      if (!data) throw new Error('Aucune modification MS-DOS à enregistrer.')
+      const data = await dosEmu.saveNow({ force: true, notify: false })
+      if (!data) {
+        throw new Error(
+          "Aucune sauvegarde détectée sur le disque C:. Sauvegarde d'abord dans le menu du jeu avant d'enregistrer ici.",
+        )
+      }
       record = await loadLocalSlot(game.value.gameHash, 'dos')
     } else if (slot === 'sram') {
       const sram = await consoleEmu.captureSram()
@@ -286,11 +305,27 @@ const handleImportSlot = async (slot: SaveSlotId, file: File) => {
     })
     if (!isDos.value && slot !== 'sram' && isReady.value) {
       await consoleEmu.restoreState(bytes)
+    } else if (
+      isDos.value &&
+      slot === 'dos' &&
+      dosContainerRef.value &&
+      cachedDosRomBytes &&
+      game.value
+    ) {
+      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+    } else if (
+      !isDos.value &&
+      slot === 'sram' &&
+      consoleCanvasRef.value &&
+      cachedConsoleRomBytes &&
+      game.value
+    ) {
+      await consoleEmu.start(consoleCanvasRef.value, game.value, cachedConsoleRomBytes, bytes)
     }
     await refreshSaveSummaries()
     drawerStatusMessage.value =
       slot === 'sram' || slot === 'dos'
-        ? 'Sauvegarde importée. Relance le jeu pour appliquer la nouvelle SRAM/disquette.'
+        ? 'Sauvegarde importée et rechargée.'
         : 'État importé et chargé.'
   } catch (error) {
     drawerErrorMessage.value =
@@ -335,7 +370,32 @@ const handlePullCloud = async (slot: SaveSlotId) => {
     await refreshSaveSummaries()
     if (!isDos.value && slot !== 'sram' && isReady.value) {
       await consoleEmu.restoreState(pulled.data)
+      savesDrawerOpen.value = false
       drawerStatusMessage.value = 'Sauvegarde cloud récupérée et chargée.'
+      showToast(`Slot ${slot} chargé depuis le cloud`)
+    } else if (
+      isDos.value &&
+      slot === 'dos' &&
+      dosContainerRef.value &&
+      cachedDosRomBytes &&
+      game.value
+    ) {
+      // Restart DOSBox with persistFirst=false so the pulled save is applied immediately without being overwritten
+      savesDrawerOpen.value = false
+      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+      drawerStatusMessage.value = 'Sauvegarde disque MS-DOS récupérée et rechargée.'
+      showToast('Sauvegarde MS-DOS chargée ☁')
+    } else if (
+      !isDos.value &&
+      slot === 'sram' &&
+      consoleCanvasRef.value &&
+      cachedConsoleRomBytes &&
+      game.value
+    ) {
+      savesDrawerOpen.value = false
+      await consoleEmu.start(consoleCanvasRef.value, game.value, cachedConsoleRomBytes, pulled.data)
+      drawerStatusMessage.value = 'Sauvegarde SRAM cloud récupérée et rechargée.'
+      showToast('Sauvegarde SRAM chargée ☁')
     } else {
       drawerStatusMessage.value =
         'Sauvegarde cloud récupérée en local. Relance le jeu si besoin pour charger cette SRAM.'
@@ -366,6 +426,24 @@ const handleQuickLoad = () => handleLoadSlot('slot-1')
 let dosCursorX = 0.5
 let dosCursorY = 0.5
 let cachedDosRomBytes: Uint8Array | null = null
+let cachedConsoleRomBytes: Uint8Array | null = null
+
+const dosClickScheduler = createDosDirectClickScheduler({
+  move: (x, y) => {
+    dosCursorX = x
+    dosCursorY = y
+    dosEmu.getCommandInterface()?.sendMouseMotion?.(x, y)
+  },
+  button: (button, pressed) => {
+    dosEmu.getCommandInterface()?.sendMouseButton?.(button, pressed)
+  },
+})
+
+const resolveDosCanvasRect = () => {
+  const canvasTarget = dosContainerRef.value?.querySelector('canvas')
+  const target = canvasTarget ?? dosContainerRef.value
+  return target ? target.getBoundingClientRect() : null
+}
 
 const handleDosMouseMove = (dx: number, dy: number) => {
   const ci = dosEmu.getCommandInterface()
@@ -375,16 +453,48 @@ const handleDosMouseMove = (dx: number, dy: number) => {
   ci.sendMouseMotion(dosCursorX, dosCursorY)
 }
 
+const handleDosMousePoint = (clientX: number, clientY: number) => {
+  const ci = dosEmu.getCommandInterface()
+  if (!ci?.sendMouseMotion) return
+  const projected = projectClientPointToCanvas(clientX, clientY, resolveDosCanvasRect())
+  if (!projected) return
+  dosCursorX = projected.x
+  dosCursorY = projected.y
+  ci.sendMouseMotion(projected.x, projected.y)
+}
+
+const handleDosMouseTapAt = (clientX: number, clientY: number, button: 0 | 1, heldMs = 0) => {
+  const ci = dosEmu.getCommandInterface()
+  if (!ci?.sendMouseMotion || !ci?.sendMouseButton) return
+  const projected = projectClientPointToCanvas(clientX, clientY, resolveDosCanvasRect())
+  if (!projected) return
+  dosClickScheduler.clickAt(projected.x, projected.y, button, { alreadySettledMs: heldMs })
+}
+
 const handleDosMouseButton = (button: 0 | 1, pressed: boolean) => {
   const ci = dosEmu.getCommandInterface()
   if (!ci?.sendMouseButton) return
+  dosClickScheduler.cancel()
   ci.sendMouseMotion?.(dosCursorX, dosCursorY)
   ci.sendMouseButton(button, pressed)
 }
 
 const handleDosMouseClick = (button: 0 | 1) => {
-  handleDosMouseButton(button, true)
-  setTimeout(() => handleDosMouseButton(button, false), 35)
+  const ci = dosEmu.getCommandInterface()
+  if (!ci?.sendMouseButton) return
+  dosClickScheduler.clickAt(dosCursorX, dosCursorY, button, {
+    alreadySettledMs: DOS_DIRECT_MOTION_SETTLE_MS,
+  })
+}
+
+const handleUpdateDosMouseMode = (mode: DosMouseMode) => {
+  dosMouseMode.value = mode
+  if (!game.value || game.value.dosMouseMode === mode) return
+  void updateDosConfig(game.value.gameHash, { dosMouseMode: mode }).then((updated) => {
+    if (updated) {
+      game.value = updated
+    }
+  })
 }
 
 const handleUpdateDosShortcuts = async (shortcuts: DosCustomShortcut[]) => {
@@ -397,6 +507,7 @@ const handleUpdateDosShortcuts = async (shortcuts: DosCustomShortcut[]) => {
 
 const handleChangeDosExecutable = async (executable: string) => {
   if (!game.value || !executable || executable === game.value.dosExecutable) return
+  dosClickScheduler.cancel()
   const updated = await updateDosConfig(game.value.gameHash, {
     dosExecutable: executable,
     dosAutoexec: '',
@@ -412,28 +523,84 @@ const handleChangeDosExecutable = async (executable: string) => {
   }
 }
 
+// Intercept touch events directly on the DOS container in portrait Direct mode
+// (or whenever right-click is armed) so js-dos's buggy native letterbox mapping
+// never intercepts direct taps.
+const containerDirectPointers = new Map<number, { x: number; y: number }>()
+let containerDirectStartTime = 0
+let containerDirectMovedPx = 0
+let containerDirectMaxPointers = 0
+let containerDirectLastPoint = { x: 0, y: 0 }
+
+const shouldInterceptDosContainerTouch = (event: PointerEvent): boolean => {
+  if (!isDos.value) return false
+  if (dosRightClickArmed.value) return true
+  if (containerDirectPointers.has(event.pointerId)) return true
+  return isPortrait.value && dosMouseMode.value === 'direct' && event.pointerType !== 'mouse'
+}
+
 const handleDosContainerPointerDown = (event: PointerEvent) => {
-  if (!dosRightClickArmed.value || !isDos.value) return
-  const ci = dosEmu.getCommandInterface()
-  const canvasTarget = dosContainerRef.value?.querySelector('canvas')
-  const target =
-    canvasTarget ?? (event.target instanceof HTMLElement ? event.target : dosContainerRef.value)
-  if (!ci?.sendMouseMotion || !ci?.sendMouseButton || !target) return
+  if (!shouldInterceptDosContainerTouch(event)) return
 
   event.preventDefault()
   event.stopPropagation()
 
-  const rect = target.getBoundingClientRect()
-  const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)))
-  const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)))
-  dosCursorX = x
-  dosCursorY = y
-  ci.sendMouseMotion(x, y)
-  ci.sendMouseButton(1, true)
-  setTimeout(() => {
-    ci.sendMouseButton?.(1, false)
+  // Desktop mouse click with right-click armed: click right away
+  if (dosRightClickArmed.value && event.pointerType === 'mouse') {
+    handleDosMouseTapAt(event.clientX, event.clientY, 1, 0)
     dosRightClickArmed.value = false
-  }, 35)
+    return
+  }
+
+  if (containerDirectPointers.size === 0) {
+    containerDirectStartTime = performance.now()
+    containerDirectMovedPx = 0
+    containerDirectMaxPointers = 0
+    containerDirectLastPoint = { x: event.clientX, y: event.clientY }
+    handleDosMousePoint(event.clientX, event.clientY)
+  }
+  containerDirectPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  containerDirectMaxPointers = Math.max(containerDirectMaxPointers, containerDirectPointers.size)
+}
+
+const handleDosContainerPointerMove = (event: PointerEvent) => {
+  const prev = containerDirectPointers.get(event.pointerId)
+  if (!prev) return
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  const dxPx = event.clientX - prev.x
+  const dyPx = event.clientY - prev.y
+  containerDirectPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  containerDirectMovedPx += Math.hypot(dxPx, dyPx)
+
+  if (containerDirectPointers.size === 1) {
+    containerDirectLastPoint = { x: event.clientX, y: event.clientY }
+    handleDosMousePoint(event.clientX, event.clientY)
+  }
+}
+
+const handleDosContainerPointerUp = (event: PointerEvent) => {
+  if (!containerDirectPointers.has(event.pointerId)) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  containerDirectPointers.delete(event.pointerId)
+
+  if (containerDirectPointers.size === 0 && event.type === 'pointerup') {
+    const elapsed = performance.now() - containerDirectStartTime
+    const isTap =
+      elapsed < DOS_DIRECT_TAP_MAX_DURATION_MS &&
+      containerDirectMovedPx < DOS_DIRECT_TAP_MAX_MOVE_PX
+    if (isTap) {
+      const button: 0 | 1 = containerDirectMaxPointers >= 2 || dosRightClickArmed.value ? 1 : 0
+      if (dosRightClickArmed.value && button === 1) {
+        dosRightClickArmed.value = false
+      }
+      handleDosMouseTapAt(containerDirectLastPoint.x, containerDirectLastPoint.y, button, elapsed)
+    }
+  }
 }
 
 const acquireWakeLock = async () => {
@@ -546,6 +713,7 @@ onMounted(async () => {
     return
   }
   game.value = found
+  dosMouseMode.value = found.dosMouseMode ?? 'direct'
 
   const romBytes = await readRomBinary(found.gameHash)
   if (!romBytes || romBytes.byteLength === 0) {
@@ -555,17 +723,15 @@ onMounted(async () => {
 
   await refreshSaveSummaries()
 
-  // Auto-pull initial SRAM / DOS save from cloud if no local save exists yet
+  // Auto-pull initial or newer SRAM / DOS save from cloud without overwriting unsynced local progress
   const primarySlot: SaveSlotId =
     getSystemDefinition(found.systemId).engine === 'jsdos' ? 'dos' : 'sram'
   let initialPrimarySave = await loadLocalSlot(found.gameHash, primarySlot)
-  if (
-    !initialPrimarySave &&
-    cloudAuthenticated.value &&
-    cloudSaves.value.some((s) => s.slot === primarySlot)
-  ) {
-    initialPrimarySave = await pullSlotFromCloud(found.gameHash, primarySlot).catch(() => null)
-    if (initialPrimarySave) {
+  const cloudPrimaryMeta = cloudSaves.value.find((s) => s.slot === primarySlot) ?? null
+  if (cloudAuthenticated.value && shouldAutoPullCloudSlot(initialPrimarySave, cloudPrimaryMeta)) {
+    const pulled = await pullSlotFromCloud(found.gameHash, primarySlot).catch(() => null)
+    if (pulled) {
+      initialPrimarySave = pulled
       showToast('Sauvegarde cloud récupérée')
       await refreshSaveSummaries()
     }
@@ -580,6 +746,7 @@ onMounted(async () => {
       await dosEmu.start(dosContainerRef.value, found, romBytes)
     }
   } else if (consoleCanvasRef.value) {
+    cachedConsoleRomBytes = romBytes
     await consoleEmu.start(consoleCanvasRef.value, found, romBytes, initialPrimarySave?.data)
   }
 
@@ -589,6 +756,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(async () => {
+  dosClickScheduler.cancel()
   if (autoSaveInterval) clearInterval(autoSaveInterval)
   if (toastTimeout) clearTimeout(toastTimeout)
   if (resizeRafId !== null) cancelAnimationFrame(resizeRafId)
@@ -790,7 +958,11 @@ onBeforeUnmount(async () => {
           v-show="isDos"
           ref="dosContainerRef"
           class="h-full w-full"
+          :class="isPortrait && dosMouseMode === 'direct' ? 'touch-none' : ''"
           @pointerdown.capture="handleDosContainerPointerDown"
+          @pointermove.capture="handleDosContainerPointerMove"
+          @pointerup.capture="handleDosContainerPointerUp"
+          @pointercancel.capture="handleDosContainerPointerUp"
         />
 
         <!-- Toast feedback -->
@@ -853,16 +1025,20 @@ onBeforeUnmount(async () => {
           @toggle-fast-forward="consoleEmu.toggleFastForward()"
         />
 
-        <!-- Landscape full-screen transparent trackpad & floating pill (MS-DOS) -->
+        <!-- Landscape full-screen transparent Direct / Trackpad overlay & floating pill (MS-DOS) -->
         <DosVirtualControls
           v-if="isDos && showTouchOverlay && !isPortrait && isReady"
           v-model:right-click-armed="dosRightClickArmed"
+          :mouse-mode="dosMouseMode"
           mode="landscape"
           :custom-shortcuts="game?.dosShortcuts ?? []"
           :executables="game?.dosExecutables ?? []"
           :active-executable="game?.dosExecutable ?? ''"
+          @update:mouse-mode="handleUpdateDosMouseMode"
           @send-key="dosEmu.sendKey"
           @mouse-move="handleDosMouseMove"
+          @mouse-point="handleDosMousePoint"
+          @mouse-tap-at="handleDosMouseTapAt"
           @mouse-click="handleDosMouseClick"
           @mouse-button="handleDosMouseButton"
           @update-shortcuts="handleUpdateDosShortcuts"
@@ -883,16 +1059,20 @@ onBeforeUnmount(async () => {
         @toggle-fast-forward="consoleEmu.toggleFastForward()"
       />
 
-      <!-- Portrait DOS touch dock below screen (trackpad, direct, pad, custom shortcuts) -->
+      <!-- Portrait DOS touch dock below screen (direct, trackpad, pad, custom shortcuts) -->
       <DosVirtualControls
         v-if="isDos && showTouchOverlay && isPortrait"
         v-model:right-click-armed="dosRightClickArmed"
+        :mouse-mode="dosMouseMode"
         mode="portrait"
         :custom-shortcuts="game?.dosShortcuts ?? []"
         :executables="game?.dosExecutables ?? []"
         :active-executable="game?.dosExecutable ?? ''"
+        @update:mouse-mode="handleUpdateDosMouseMode"
         @send-key="dosEmu.sendKey"
         @mouse-move="handleDosMouseMove"
+        @mouse-point="handleDosMousePoint"
+        @mouse-tap-at="handleDosMouseTapAt"
         @mouse-click="handleDosMouseClick"
         @mouse-button="handleDosMouseButton"
         @update-shortcuts="handleUpdateDosShortcuts"
