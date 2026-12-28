@@ -124,7 +124,7 @@ describe('VirtualGamepad', () => {
 })
 
 describe('DosVirtualControls', () => {
-  it('supports relative trackpad gestures, drag hold, pad presets, custom shortcuts, and executable switching', async () => {
+  it('defaults to Direct mode, switches to relative Trackpad, supports drag hold, pad presets, custom shortcuts, and executable switching', async () => {
     const wrapper = await mountSuspended(DosVirtualControls, {
       props: {
         rightClickArmed: false,
@@ -134,7 +134,14 @@ describe('DosVirtualControls', () => {
       },
     })
 
-    // Trackpad tab active by default
+    // Direct mode active by default in portrait
+    expect(wrapper.text()).toContain("Tape directement sur l'écran du jeu")
+
+    // Switch to Trackpad tab emits update:mouseMode and exposes relative trackpad
+    const trackpadTab = wrapper.findAll('button').find((b) => b.text() === 'Trackpad')
+    await trackpadTab?.trigger('click')
+    expect(wrapper.emitted('update:mouseMode')?.[0]).toEqual(['trackpad'])
+
     const trackpad = wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]')
     expect(trackpad.exists()).toBe(true)
 
@@ -194,7 +201,7 @@ describe('DosVirtualControls', () => {
     wrapper.unmount()
   })
 
-  it('renders landscape overlay with full-screen trackpad, two-finger right click, direct mode, and collapsible bar', async () => {
+  it('renders landscape overlay with full-screen Direct tap-to-click surface, two-finger right click, Trackpad switch, and collapsible bar', async () => {
     const wrapper = await mountSuspended(DosVirtualControls, {
       props: {
         mode: 'landscape',
@@ -203,20 +210,48 @@ describe('DosVirtualControls', () => {
       },
     })
 
+    // Direct tap-to-click surface active by default in landscape
+    const directSurface = wrapper.find('[aria-label="Écran tactile direct MS-DOS"]')
+    expect(directSurface.exists()).toBe(true)
+
+    // 1-finger tap emits mousePoint on down and mouseTapAt (button 0) on up
+    await directSurface.trigger('pointerdown', { pointerId: 30, clientX: 240, clientY: 160 })
+    await directSurface.trigger('pointerup', { pointerId: 30, clientX: 244, clientY: 162 })
+    expect(wrapper.emitted('mousePoint')?.[0]).toEqual([240, 160])
+    const firstTap = wrapper.emitted('mouseTapAt')?.[0]
+    expect(firstTap?.[0]).toBe(240)
+    expect(firstTap?.[1]).toBe(160)
+    expect(firstTap?.[2]).toBe(0)
+
+    // 2-finger tap emits right-click (button 1) at the primary finger coordinates
+    await directSurface.trigger('pointerdown', { pointerId: 31, clientX: 120, clientY: 90 })
+    await directSurface.trigger('pointerdown', { pointerId: 32, clientX: 200, clientY: 90 })
+    await directSurface.trigger('pointerup', { pointerId: 31, clientX: 120, clientY: 90 })
+    await directSurface.trigger('pointerup', { pointerId: 32, clientX: 200, clientY: 90 })
+    const secondTap = wrapper.emitted('mouseTapAt')?.[1]
+    expect(secondTap?.[0]).toBe(120)
+    expect(secondTap?.[1]).toBe(90)
+    expect(secondTap?.[2]).toBe(1)
+
+    // Long drag moves pointer continuously without firing a spurious tap click
+    const tapCountBeforeDrag = wrapper.emitted('mouseTapAt')?.length ?? 0
+    await directSurface.trigger('pointerdown', { pointerId: 33, clientX: 50, clientY: 50 })
+    await directSurface.trigger('pointermove', { pointerId: 33, clientX: 140, clientY: 110 })
+    await directSurface.trigger('pointerup', { pointerId: 33, clientX: 140, clientY: 110 })
+    expect(wrapper.emitted('mouseTapAt')?.length ?? 0).toBe(tapCountBeforeDrag)
+
+    // Switch to Trackpad mode mounts relative trackpad & supports two-finger right click
+    const trackpadBtn = wrapper.findAll('button').find((b) => b.text() === 'Trackpad')
+    await trackpadBtn?.trigger('click')
+    expect(wrapper.find('[aria-label="Écran tactile direct MS-DOS"]').exists()).toBe(false)
     const trackpad = wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]')
     expect(trackpad.exists()).toBe(true)
 
-    // Two-finger tap emits right-click (button 1)
     await trackpad.trigger('pointerdown', { pointerId: 20, clientX: 40, clientY: 40 })
     await trackpad.trigger('pointerdown', { pointerId: 21, clientX: 80, clientY: 40 })
     await trackpad.trigger('pointerup', { pointerId: 20, clientX: 40, clientY: 40 })
     await trackpad.trigger('pointerup', { pointerId: 21, clientX: 80, clientY: 40 })
     expect(wrapper.emitted('mouseClick')?.[0]).toEqual([1])
-
-    // Switch to Direct mode removes transparent trackpad overlay so direct canvas taps pass through
-    const directBtn = wrapper.findAll('button').find((b) => b.text() === 'Direct')
-    await directBtn?.trigger('click')
-    expect(wrapper.find('[aria-label="Trackpad tactile relatif MS-DOS"]').exists()).toBe(false)
 
     // Collapse & re-expand floating bottom pill
     await wrapper.find('button[aria-label="Masquer la barre DOS"]').trigger('click')

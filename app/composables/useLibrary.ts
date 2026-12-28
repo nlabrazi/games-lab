@@ -3,6 +3,7 @@ import type {
   CloudLibraryEntry,
   DosCustomShortcut,
   DosCyclesPreset,
+  DosMouseMode,
   LibraryGame,
   StorageUsageEstimate,
   SystemId,
@@ -87,6 +88,7 @@ const toCloudPayload = (game: LibraryGame): CloudLibraryEntry => ({
   dosAutoexec: game.dosAutoexec,
   dosMountCdrom: game.dosMountCdrom,
   dosCycles: game.dosCycles,
+  dosMouseMode: game.dosMouseMode,
   dosShortcuts: game.dosShortcuts,
 })
 
@@ -140,6 +142,7 @@ const mergeLocalAndCloudGames = (
       dosAutoexec: cloud.dosAutoexec,
       dosMountCdrom: cloud.dosMountCdrom,
       dosCycles: cloud.dosCycles,
+      dosMouseMode: cloud.dosMouseMode,
       dosShortcuts: cloud.dosShortcuts,
     })
   }
@@ -289,6 +292,7 @@ export const useLibrary = () => {
             dosAutoexec: remote.dosAutoexec ?? local.dosAutoexec,
             dosMountCdrom: remote.dosMountCdrom ?? local.dosMountCdrom,
             dosCycles: remote.dosCycles ?? local.dosCycles,
+            dosMouseMode: remote.dosMouseMode ?? local.dosMouseMode,
             dosShortcuts: remote.dosShortcuts ?? local.dosShortcuts,
           })
           localUpdated = true
@@ -431,6 +435,7 @@ export const useLibrary = () => {
           dosAutoexec: targetGame.dosAutoexec ?? imported.dosAutoexec,
           dosMountCdrom: targetGame.dosMountCdrom ?? imported.dosMountCdrom,
           dosCycles: targetGame.dosCycles ?? imported.dosCycles,
+          dosMouseMode: targetGame.dosMouseMode ?? imported.dosMouseMode,
           dosShortcuts: targetGame.dosShortcuts ?? imported.dosShortcuts,
         })
         if (merged) {
@@ -533,6 +538,7 @@ export const useLibrary = () => {
       dosAutoexec?: string
       dosMountCdrom?: boolean
       dosCycles?: DosCyclesPreset
+      dosMouseMode?: DosMouseMode
       dosShortcuts?: DosCustomShortcut[]
     },
   ) => {

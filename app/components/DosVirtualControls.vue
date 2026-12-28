@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref } from 'vue'
-import type { DosCustomShortcut } from '~/types/emulator'
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
+import type { DosCustomShortcut, DosMouseMode } from '~/types/emulator'
+import { DOS_DIRECT_TAP_MAX_DURATION_MS, DOS_DIRECT_TAP_MAX_MOVE_PX } from '~/utils/dos-mouse'
 import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 
 interface DosKeySpec {
@@ -28,17 +29,20 @@ const props = withDefaults(
 )
 
 const rightClickArmed = defineModel<boolean>('rightClickArmed', { default: false })
+const mouseMode = defineModel<DosMouseMode>('mouseMode', { default: 'direct' })
 
 const emit = defineEmits<{
   sendKey: [keyCode: number, pressed: boolean]
   mouseMove: [dx: number, dy: number]
+  mousePoint: [clientX: number, clientY: number]
+  mouseTapAt: [clientX: number, clientY: number, button: 0 | 1, heldMs: number]
   mouseClick: [button: 0 | 1]
   mouseButton: [button: 0 | 1, pressed: boolean]
   updateShortcuts: [shortcuts: DosCustomShortcut[]]
   changeExecutable: [executable: string]
 }>()
 
-const activeTab = ref<'trackpad' | 'direct' | 'pad' | 'custom'>('trackpad')
+const activeTab = ref<'direct' | 'trackpad' | 'pad' | 'custom'>(mouseMode.value)
 const padPreset = ref<'rpg' | 'action'>('rpg')
 const sensitivity = ref<1 | 1.5 | 2>(1.5)
 const dragHeld = ref(false)
@@ -48,12 +52,34 @@ const hiddenKeyboardInput = ref<HTMLInputElement | null>(null)
 const isEditingCustom = ref(false)
 const newShortcutKey = ref('F5')
 const newShortcutLabel = ref('')
+const tapRipple = ref<{ id: number; x: number; y: number; button: 0 | 1 } | null>(null)
+
+let tapRippleTimer: ReturnType<typeof setTimeout> | null = null
+let tapRippleSeq = 0
+
+watch(mouseMode, (next) => {
+  if (activeTab.value === 'direct' || activeTab.value === 'trackpad') {
+    activeTab.value = next
+  }
+})
+
+const selectMouseTab = (mode: DosMouseMode) => {
+  activeTab.value = mode
+  mouseMode.value = mode
+}
 
 // Trackpad pointer state
 const activePointers = new Map<number, { x: number; y: number }>()
 let gestureStartTime = 0
 let gestureMovedPx = 0
 let maxSimultaneousPointers = 0
+
+// Direct tap-to-click pointer state
+const directPointers = new Map<number, { x: number; y: number }>()
+let directStartTime = 0
+let directMovedPx = 0
+let directMaxPointers = 0
+let directLastPoint = { x: 0, y: 0 }
 
 const UP_KEY: DosKeySpec = { id: 'up', label: '▲', keyCode: 38, key: 'ArrowUp', code: 'ArrowUp' }
 const LEFT_KEY: DosKeySpec = {
@@ -241,9 +267,93 @@ const handleTrackpadUp = (event: PointerEvent) => {
       if (maxSimultaneousPointers >= 2) {
         emit('mouseClick', 1)
       } else {
+        if (dragHeld.value) {
+          dragHeld.value = false
+        }
         emit('mouseClick', rightClickArmed.value ? 1 : 0)
         if (rightClickArmed.value) rightClickArmed.value = false
       }
+    }
+  }
+}
+
+const showTapRipple = (
+  surface: HTMLElement | null,
+  clientX: number,
+  clientY: number,
+  button: 0 | 1,
+) => {
+  if (!surface) return
+  const rect = surface.getBoundingClientRect()
+  tapRippleSeq += 1
+  tapRipple.value = {
+    id: tapRippleSeq,
+    x: clientX - rect.left,
+    y: clientY - rect.top,
+    button,
+  }
+  if (tapRippleTimer) clearTimeout(tapRippleTimer)
+  tapRippleTimer = setTimeout(() => {
+    tapRipple.value = null
+    tapRippleTimer = null
+  }, 260)
+}
+
+const handleDirectDown = (event: PointerEvent) => {
+  event.preventDefault()
+  ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  if (directPointers.size === 0) {
+    directStartTime = performance.now()
+    directMovedPx = 0
+    directMaxPointers = 0
+    directLastPoint = { x: event.clientX, y: event.clientY }
+    emit('mousePoint', event.clientX, event.clientY)
+  }
+  directPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  directMaxPointers = Math.max(directMaxPointers, directPointers.size)
+}
+
+const handleDirectMove = (event: PointerEvent) => {
+  const prev = directPointers.get(event.pointerId)
+  if (!prev) return
+  event.preventDefault()
+
+  const dxPx = event.clientX - prev.x
+  const dyPx = event.clientY - prev.y
+  directPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  directMovedPx += Math.hypot(dxPx, dyPx)
+
+  if (directPointers.size === 1) {
+    directLastPoint = { x: event.clientX, y: event.clientY }
+    emit('mousePoint', event.clientX, event.clientY)
+  }
+}
+
+const handleDirectUp = (event: PointerEvent) => {
+  if (!directPointers.has(event.pointerId)) return
+  event.preventDefault()
+  directPointers.delete(event.pointerId)
+
+  if (directPointers.size === 0 && event.type === 'pointerup') {
+    const elapsed = performance.now() - directStartTime
+    const isTap =
+      elapsed < DOS_DIRECT_TAP_MAX_DURATION_MS && directMovedPx < DOS_DIRECT_TAP_MAX_MOVE_PX
+    if (isTap) {
+      const button: 0 | 1 = directMaxPointers >= 2 || rightClickArmed.value ? 1 : 0
+      if (rightClickArmed.value && button === 1) {
+        rightClickArmed.value = false
+      }
+      if (dragHeld.value && button === 0) {
+        dragHeld.value = false
+      }
+      triggerHaptic(6)
+      showTapRipple(
+        event.currentTarget as HTMLElement | null,
+        directLastPoint.x,
+        directLastPoint.y,
+        button,
+      )
+      emit('mouseTapAt', directLastPoint.x, directLastPoint.y, button, elapsed)
     }
   }
 }
@@ -312,6 +422,10 @@ const handleExecutableSelect = (event: Event) => {
 }
 
 onBeforeUnmount(() => {
+  if (tapRippleTimer) {
+    clearTimeout(tapRippleTimer)
+    tapRippleTimer = null
+  }
   if (dragHeld.value) {
     emit('mouseButton', 0, false)
     dragHeld.value = false
@@ -346,6 +460,31 @@ onBeforeUnmount(() => {
       aria-label="Saisie clavier virtuel MS-DOS"
       @input="handleVirtualInput"
     />
+
+    <!-- Full-screen transparent direct tap-to-click surface over the game -->
+    <div
+      v-if="activeTab === 'direct'"
+      role="application"
+      aria-label="Écran tactile direct MS-DOS"
+      class="direct-surface pointer-events-auto absolute inset-0 z-0"
+      @pointerdown="handleDirectDown"
+      @pointermove="handleDirectMove"
+      @pointerup="handleDirectUp"
+      @pointercancel="handleDirectUp"
+    >
+      <span
+        v-if="tapRipple"
+        :key="tapRipple.id"
+        class="direct-tap-ripple pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2"
+        :class="
+          tapRipple.button === 1
+            ? 'border-amber-300 bg-amber-400/25'
+            : 'border-neon-cyan bg-neon-cyan/25'
+        "
+        :style="{ left: `${tapRipple.x}px`, top: `${tapRipple.y}px` }"
+        aria-hidden="true"
+      />
+    </div>
 
     <!-- Full-screen transparent relative trackpad over the game -->
     <div
@@ -530,18 +669,18 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
-          :class="activeTab === 'trackpad' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
-          @click="activeTab = 'trackpad'"
+          :class="activeTab === 'direct' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="selectMouseTab('direct')"
         >
-          Trackpad
+          Direct
         </button>
         <button
           type="button"
           class="min-h-0 rounded-full px-2 py-1 text-[11px] font-medium"
-          :class="activeTab === 'direct' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
-          @click="activeTab = 'direct'"
+          :class="activeTab === 'trackpad' ? 'bg-neon-cyan/25 text-neon-cyan' : 'text-slate-300'"
+          @click="selectMouseTab('trackpad')"
         >
-          Direct
+          Trackpad
         </button>
         <button
           type="button"
@@ -577,7 +716,6 @@ onBeforeUnmount(() => {
           </button>
 
           <button
-            v-if="activeTab === 'trackpad'"
             type="button"
             class="min-h-0 rounded-full border px-2 py-1 text-[11px] font-medium"
             :class="
@@ -669,18 +807,18 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="rounded-md px-2.5 py-1 font-medium"
-          :class="activeTab === 'trackpad' ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-slate-400'"
-          @click="activeTab = 'trackpad'"
+          :class="activeTab === 'direct' ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-slate-400'"
+          @click="selectMouseTab('direct')"
         >
-          Trackpad
+          Direct
         </button>
         <button
           type="button"
           class="rounded-md px-2.5 py-1 font-medium"
-          :class="activeTab === 'direct' ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-slate-400'"
-          @click="activeTab = 'direct'"
+          :class="activeTab === 'trackpad' ? 'bg-neon-cyan/20 text-neon-cyan' : 'text-slate-400'"
+          @click="selectMouseTab('trackpad')"
         >
-          Direct
+          Trackpad
         </button>
         <button
           type="button"
@@ -821,9 +959,22 @@ onBeforeUnmount(() => {
     <!-- Mode 1b: Direct Touch on DOS screen -->
     <div v-else-if="activeTab === 'direct'" class="flex flex-wrap items-center justify-between gap-2">
       <p class="text-xs text-slate-300">
-        Touche directement l'écran du jeu. Active <strong>Clic D</strong> pour le prochain tap.
+        Tape directement sur l'écran du jeu pour cliquer · <strong>2 doigts</strong> ou <strong>Clic D</strong> = clic droit.
       </p>
       <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="dos-action-key min-w-0 px-2.5"
+          :class="
+            dragHeld
+              ? 'border-neon-magenta bg-neon-magenta/30 text-white'
+              : 'border-slate-600/80 text-slate-200'
+          "
+          :aria-pressed="dragHeld"
+          @click="toggleDragHold"
+        >
+          {{ dragHeld ? 'Drag actif' : 'Drag' }}
+        </button>
         <button
           type="button"
           class="dos-action-key min-w-0 border-slate-600/80 px-2.5 text-slate-200"
@@ -1024,6 +1175,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dos-controls,
+.direct-surface,
 .trackpad-surface,
 .dos-key,
 .dos-action-key {
@@ -1031,6 +1183,30 @@ onBeforeUnmount(() => {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.direct-tap-ripple {
+  width: 2rem;
+  height: 2rem;
+  animation: dos-tap-ripple 260ms ease-out forwards;
+}
+
+@keyframes dos-tap-ripple {
+  from {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.45);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .direct-tap-ripple {
+    animation: none;
+    opacity: 0.8;
+  }
 }
 
 .dos-key {

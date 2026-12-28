@@ -11,6 +11,7 @@ const MAX_COVER_URL_LENGTH = 65_536
 const GAME_HASH_PATTERN = /^[a-f0-9]{16,64}$/
 const ALLOWED_SYSTEM_IDS = SUPPORTED_SYSTEM_ID_SET
 const ALLOWED_DOS_CYCLES = new Set(['auto', 'fixed 8000', 'fixed 15000', 'fixed 25000', 'max'])
+const ALLOWED_DOS_MOUSE_MODES = new Set(['direct', 'trackpad'])
 
 export interface CloudDosShortcut {
   id: string
@@ -39,6 +40,7 @@ export interface CloudLibraryEntry {
   dosAutoexec?: string
   dosMountCdrom?: boolean
   dosCycles?: string
+  dosMouseMode?: string
   dosShortcuts?: CloudDosShortcut[]
   cloudSaveSlots?: SaveSlotId[]
   cloudSaveUpdatedAt?: string
@@ -163,6 +165,10 @@ export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null =
     dosCycles:
       typeof raw.dosCycles === 'string' && ALLOWED_DOS_CYCLES.has(raw.dosCycles.trim())
         ? raw.dosCycles.trim()
+        : undefined,
+    dosMouseMode:
+      typeof raw.dosMouseMode === 'string' && ALLOWED_DOS_MOUSE_MODES.has(raw.dosMouseMode.trim())
+        ? raw.dosMouseMode.trim()
         : undefined,
     dosShortcuts: sanitizeShortcuts(raw.dosShortcuts),
   }
