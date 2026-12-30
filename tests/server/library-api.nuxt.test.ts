@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -206,5 +206,78 @@ describe('/api/library cloud history endpoints', () => {
         }),
       ),
     ).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('migrates legacy raw-bin save folders and renames readable save folders when game title changes', async () => {
+    // Seed a legacy <hash64> directory containing only sram.bin (no .meta.json)
+    const legacyDir = join(tempDir, HASH_ONE)
+    await mkdir(legacyDir, { recursive: true })
+    await writeFile(join(legacyDir, 'sram.bin'), Buffer.from('chrono-raw-sram'))
+
+    // PUT library entry with title -> backfills meta and migrates folder to readable name
+    await putLibraryHandler(
+      createMockEvent({
+        method: 'PUT',
+        url: '/api/library',
+        headers: {
+          cookie: authCookie,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          games: [
+            {
+              gameHash: HASH_ONE,
+              title: 'Chrono Trigger',
+              systemId: 'snes',
+              fileName: 'Chrono_Trigger.sfc',
+              sizeBytes: 4_194_304,
+              favorite: false,
+              addedAt: '2026-12-18T10:00:00.000Z',
+              lastPlayedAt: '2026-12-19T08:00:00.000Z',
+              playTimeSeconds: 60,
+              updatedAt: '2026-12-19T08:00:00.000Z',
+            },
+          ],
+        }),
+      }),
+    )
+
+    expect((await readdir(tempDir)).sort()).toEqual([
+      'library-history.json',
+      'snes-chrono-trigger-11112222',
+    ])
+
+    // Rename game title in library -> save folder follows atomically
+    await putLibraryHandler(
+      createMockEvent({
+        method: 'PUT',
+        url: '/api/library',
+        headers: {
+          cookie: authCookie,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          games: [
+            {
+              gameHash: HASH_ONE,
+              title: 'Chrono Trigger FR',
+              systemId: 'snes',
+              fileName: 'Chrono_Trigger.sfc',
+              sizeBytes: 4_194_304,
+              favorite: false,
+              addedAt: '2026-12-18T10:00:00.000Z',
+              lastPlayedAt: '2026-12-19T09:00:00.000Z',
+              playTimeSeconds: 90,
+              updatedAt: '2026-12-19T09:00:00.000Z',
+            },
+          ],
+        }),
+      }),
+    )
+
+    expect((await readdir(tempDir)).sort()).toEqual([
+      'library-history.json',
+      'snes-chrono-trigger-fr-11112222',
+    ])
   })
 })
