@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.5.0] - 2026-12-31
+
+### Added
+
+- **Human-Readable Cloud Save Folders & Automatic Migration (`server/utils/save-storage.ts`, `server/utils/library-storage.ts`)**:
+  - Replaced raw 64-character SHA-256 directory names on disk with normalized `<systemId>-<slug>-<hash8>` folders (e.g., `ps1-disney-s-hercules-b85fa035/`, `dos-lands-of-lore-9f1a2c44/`) with automatic 16-character / full-hash collision disambiguation, per-game locking, and full `gameHash` preservation inside `*.meta.json` (zero API or client changes)
+  - Automatically resolves and atomically migrates existing legacy `<hash64>` directories (including backfilling missing `*.meta.json` files on raw `.bin`-only legacy saves) during save writes, save listing, or library sync, keeps folder names in sync when a game is renamed via `/api/library`, preserves existing `gameTitle`/`systemId` when optional upload headers are omitted, and cleans up empty directories on slot deletion
+
 ## [v1.4.0] - 2026-12-28
 
 ### Added
