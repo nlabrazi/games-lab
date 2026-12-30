@@ -3,7 +3,12 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createError, type H3Event } from 'h3'
 import { SUPPORTED_SYSTEM_ID_SET } from '../../shared/utils/systems'
-import { listAllCloudSaves, resolveSavesRoot, type SaveSlotId } from './save-storage'
+import {
+  listAllCloudSaves,
+  resolveSavesRoot,
+  type SaveSlotId,
+  syncGameSaveDirectoryName,
+} from './save-storage'
 
 const LIBRARY_FILE_NAME = 'library-history.json'
 const MAX_LIBRARY_ENTRIES = 500
@@ -291,6 +296,12 @@ export const listCloudLibrary = async (event: H3Event): Promise<CloudLibraryEntr
 
   for (const entry of Object.values(stored.entries)) {
     const saveInfo = savesByGame.get(entry.gameHash)
+    if (saveInfo) {
+      await syncGameSaveDirectoryName(event, entry.gameHash, {
+        gameTitle: entry.title,
+        systemId: entry.systemId,
+      }).catch(() => undefined)
+    }
     merged.set(entry.gameHash, {
       ...entry,
       cloudSaveSlots: saveInfo?.slots,
