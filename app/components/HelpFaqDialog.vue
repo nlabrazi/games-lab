@@ -176,8 +176,8 @@ onBeforeUnmount(() => {
             <p class="font-semibold text-white">💾 Jeux MS-DOS (.zip &amp; .jsdos)</p>
             <p class="mt-1 leading-relaxed">
               Charge directement un <strong>.zip DOS brut</strong> (l’exécutable principal est détecté et modifiable à tout moment).
-              Sur mobile : mode <strong>Direct</strong> par défaut (tap = clic exact à l’endroit touché, 2 doigts = clic droit),
-              <strong>Trackpad relatif</strong>, Pad directionnel, clavier virtuel et onglet <strong>Perso</strong> pour tes raccourcis par jeu.
+              Sur PC : curseur système masqué automatiquement, ratio natif sans décalage et bouton <strong>⚙ js-dos</strong> (ou barre gauche) pour toutes les options (capture souris, sensibilité, ratio, volume, turbo CPU).
+              Sur mobile : mode <strong>Direct</strong> sans aucune pastille en bas (tap = clic exact, 2 doigts = clic droit) ; ouvre <strong>☰ → 🎮</strong> pour afficher Trackpad, Pad, clavier virtuel ou raccourcis <strong>Perso</strong>.
             </p>
           </div>
         </div>

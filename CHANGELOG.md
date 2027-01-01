@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.5.1] - 2027-01-01
+
+### Fixed
+
+- **Desktop MS-DOS Cursor & Native `js-dos` Options (`useDosEmulator.ts`, `play/[id].vue`, `HelpFaqDialog.vue`)**:
+  - Enabled `noCursor: true` and native `renderAspect: 'AsIs'` on desktop (`!isTouchDevice`), eliminating both Windows/DOS double-cursor overlap and the horizontal pointer offset caused by `js-dos` v8's unlocked mouse mapper ignoring `renderAspect: 'Fit'` on wide/ultrawide monitors
+  - Enabled `js-dos`'s discreet `thinSidebar` on desktop (`kiosk: false`, `thinSidebar: true`) and added a **`⚙ js-dos`** toggle button in the player top bar (desktop & mobile) to open/collapse all native `js-dos` options (System cursor, Capture mouse / Pointer Lock, Mouse sensitivity, Aspect, Image rendering, Volume, Pause, Turbo/CPU cycles, Stats) while safely closing any open frame panel before collapsing
+- **Mobile MS-DOS Landscape Direct Mode (`DosVirtualControls.vue`, `play/[id].vue`)**:
+  - Completely removed the collapsed bottom pill (`▲ Direct` / `▲ Trackpad` / `▲ Pad` / `▲ Perso`) that overlapped in-game bottom HUD/inventory areas in landscape
+  - Landscape MS-DOS now launches unobstructed with zero bottom bar in `Direct` mode (keeping full-screen `Direct` tap-to-click active); selecting `Direct` or tapping `▾` dismisses the bottom bar cleanly, and reopening controls is handled via the top-left `☰ → 🎮` header menu
+
 ## [v1.5.0] - 2026-12-31
 
 ### Added

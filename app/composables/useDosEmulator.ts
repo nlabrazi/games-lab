@@ -10,18 +10,27 @@ interface DosFsChanges {
   delete?: (key: string) => Promise<void>
 }
 
+export type DosRenderAspect = 'AsIs' | '1/1' | '5/4' | '4/3' | '16/10' | '16/9' | 'Fit'
+
 interface DosOptions {
   url: string
   pathPrefix?: string
   theme?: 'dark' | 'retro'
   autoStart?: boolean
   kiosk?: boolean
+  thinSidebar?: boolean
+  noCursor?: boolean
+  mouseCapture?: boolean
   imageRendering?: 'pixelated' | 'smooth'
-  renderAspect?: 'Fit' | '4/3'
+  renderAspect?: DosRenderAspect
   noCloud?: boolean
   noNetworking?: boolean
   fsChanges?: DosFsChanges
   onEvent?: (event: string, arg?: unknown) => void
+}
+
+export interface StartDosOptions {
+  isTouchDevice?: boolean
 }
 
 export interface DosCommandInterface {
@@ -34,6 +43,11 @@ export interface DosCommandInterface {
 interface DosInstance {
   save?: () => Promise<boolean>
   layers?: { save?: () => Promise<void> }
+  setKiosk?: (kiosk: boolean) => void
+  setThinSidebar?: (thin: boolean) => void
+  setNoCursor?: (noCursor: boolean) => void
+  setMouseCapture?: (capture: boolean) => void
+  setRenderAspect?: (aspect: DosRenderAspect) => void
   stop?: () => Promise<void>
 }
 
@@ -83,6 +97,7 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
 
   let dosInstance: DosInstance | null = null
   let commandInterface: DosCommandInterface | null = null
+  let activeContainer: HTMLElement | null = null
   let objectUrl: string | null = null
   let activeGameHash = ''
   let lastPersistedSignature: string | null = null
@@ -124,12 +139,14 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     container: HTMLElement,
     game: LibraryGame,
     romBytes: Uint8Array,
+    options: StartDosOptions = {},
   ): Promise<boolean> => {
     await stop(false)
     isLoading.value = true
     isReady.value = false
     errorMessage.value = ''
     statusMessage.value = 'Chargement du lecteur MS-DOS...'
+    activeContainer = container
     activeGameHash = game.gameHash
     lastPersistedSignature = null
 
@@ -150,15 +167,21 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
       objectUrl = URL.createObjectURL(new Blob([romCopy], { type: 'application/octet-stream' }))
       statusMessage.value = `Démarrage de ${game.title}...`
 
+      const isTouch = Boolean(options.isTouchDevice)
       const pathPrefix = String(config.public.jsDosPathPrefix || '') || undefined
+      // Desktop uses AsIs aspect + noCursor so js-dos's native unlocked mouse mapping stays 1:1
+      // without OS cursor overlap, while thinSidebar exposes all native js-dos options on the left.
+      // Mobile stays in kiosk + Fit mode because our custom touch overlay projects linearly onto the canvas.
       dosInstance = window.Dos(container, {
         url: objectUrl,
         pathPrefix,
         theme: 'dark',
         autoStart: true,
-        kiosk: true,
+        kiosk: isTouch,
+        thinSidebar: !isTouch,
+        noCursor: !isTouch,
         imageRendering: 'pixelated',
-        renderAspect: 'Fit',
+        renderAspect: isTouch ? 'Fit' : 'AsIs',
         noCloud: true,
         noNetworking: true,
         fsChanges: {
@@ -221,6 +244,32 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     return null
   }
 
+  const isNativeSidebarExpanded = (): boolean => Boolean(activeContainer?.querySelector('.sidebar'))
+
+  const closeOpenNativeFrame = () => {
+    if (!activeContainer?.querySelector('.frame')) return
+    const activeFrameBtn = activeContainer.querySelector<HTMLElement>(
+      '.sidebar .contentbar ~ .sidebar-button.sidebar-highlight',
+    )
+    activeFrameBtn?.click()
+  }
+
+  const toggleNativeSidebar = (collapseToKiosk = false): boolean => {
+    if (!dosInstance) return false
+    if (isNativeSidebarExpanded()) {
+      closeOpenNativeFrame()
+      if (collapseToKiosk) {
+        dosInstance.setKiosk?.(true)
+      } else {
+        dosInstance.setThinSidebar?.(true)
+      }
+      return false
+    }
+    dosInstance.setKiosk?.(false)
+    dosInstance.setThinSidebar?.(false)
+    return true
+  }
+
   const sendKey = (keyCode: number, pressed: boolean) => {
     commandInterface?.sendKeyEvent?.(keyCode, pressed)
   }
@@ -238,6 +287,7 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
 
     dosInstance = null
     commandInterface = null
+    activeContainer = null
     lastPersistedSignature = null
     isReady.value = false
     isLoading.value = false
@@ -254,6 +304,8 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     statusMessage,
     errorMessage,
     getCommandInterface: () => commandInterface,
+    isNativeSidebarExpanded,
+    toggleNativeSidebar,
     start,
     stop,
     saveNow,
