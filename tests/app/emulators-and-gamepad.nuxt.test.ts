@@ -406,10 +406,15 @@ describe('useDosEmulator', () => {
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-dos-bundle')
 
+    const setKioskSpy = vi.fn()
+    const setThinSidebarSpy = vi.fn()
+
     window.Dos = vi.fn((_el, options) => {
       options.onEvent?.('ci-ready', { sendKeyEvent: vi.fn(), persist: persistMock })
       return {
         save: vi.fn().mockResolvedValue(true),
+        setKiosk: setKioskSpy,
+        setThinSidebar: setThinSidebarSpy,
         stop: stopSpy,
       }
     })
@@ -428,6 +433,65 @@ describe('useDosEmulator', () => {
     const ok = await api.start(container, sampleDosGame, new Uint8Array([1, 2, 3]))
     expect(ok).toBe(true)
     expect(api.isReady.value).toBe(true)
+
+    // Desktop defaults: hide OS cursor, use native AsIs aspect (zero mouse offset), expose thin sidebar
+    expect(window.Dos).toHaveBeenCalledWith(
+      container,
+      expect.objectContaining({
+        kiosk: false,
+        thinSidebar: true,
+        noCursor: true,
+        renderAspect: 'AsIs',
+      }),
+    )
+
+    // Expanding js-dos sidebar turns off kiosk & thinSidebar
+    expect(api.toggleNativeSidebar(false)).toBe(true)
+    expect(setKioskSpy).toHaveBeenLastCalledWith(false)
+    expect(setThinSidebarSpy).toHaveBeenLastCalledWith(false)
+
+    // Collapsing while a js-dos frame is open clicks the highlighted frame button first so it never stays stuck
+    const sidebar = document.createElement('div')
+    sidebar.className = 'sidebar'
+    const contentbar = document.createElement('div')
+    contentbar.className = 'contentbar'
+    const activeSettingsBtn = document.createElement('div')
+    activeSettingsBtn.className = 'sidebar-button sidebar-highlight'
+    const closeFrameClick = vi.fn()
+    activeSettingsBtn.addEventListener('click', closeFrameClick)
+    sidebar.append(contentbar, activeSettingsBtn)
+    const openFrame = document.createElement('div')
+    openFrame.className = 'frame'
+    container.append(sidebar, openFrame)
+
+    expect(api.toggleNativeSidebar(false)).toBe(false)
+    expect(closeFrameClick).toHaveBeenCalledTimes(1)
+    expect(setThinSidebarSpy).toHaveBeenLastCalledWith(true)
+
+    // Mobile mode uses kiosk + Fit so custom linear touch projection fills the screen without sidebar clutter
+    await api.start(container, sampleDosGame, new Uint8Array([1, 2, 3]), { isTouchDevice: true })
+    expect(window.Dos).toHaveBeenLastCalledWith(
+      container,
+      expect.objectContaining({
+        kiosk: true,
+        thinSidebar: false,
+        noCursor: false,
+        renderAspect: 'Fit',
+      }),
+    )
+
+    // Collapsing on mobile returns to kiosk mode
+    expect(api.toggleNativeSidebar(true)).toBe(false)
+    expect(setKioskSpy).toHaveBeenLastCalledWith(true)
+
+    // Reset mock counts after second start for save persistence assertions
+    persistMock.mockReset()
+    persistMock
+      .mockResolvedValueOnce(emptyDirZip)
+      .mockResolvedValueOnce(realSaveZip)
+      .mockResolvedValueOnce(realSaveZip)
+      .mockResolvedValueOnce(realSaveZip)
+    stopSpy.mockClear()
 
     // 1. Directory-only changes archive is skipped (no false save / cloud push)
     expect(await api.saveNow()).toBeNull()

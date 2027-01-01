@@ -30,6 +30,7 @@ const props = withDefaults(
 
 const rightClickArmed = defineModel<boolean>('rightClickArmed', { default: false })
 const mouseMode = defineModel<DosMouseMode>('mouseMode', { default: 'direct' })
+const toolbarOpen = defineModel<boolean>('toolbarOpen', { default: true })
 
 const emit = defineEmits<{
   sendKey: [keyCode: number, pressed: boolean]
@@ -46,7 +47,6 @@ const activeTab = ref<'direct' | 'trackpad' | 'pad' | 'custom'>(mouseMode.value)
 const padPreset = ref<'rpg' | 'action'>('rpg')
 const sensitivity = ref<1 | 1.5 | 2>(1.5)
 const dragHeld = ref(false)
-const landscapeBarCollapsed = ref(false)
 const activeKeys = reactive<Record<string, boolean>>({})
 const hiddenKeyboardInput = ref<HTMLInputElement | null>(null)
 const isEditingCustom = ref(false)
@@ -66,6 +66,10 @@ watch(mouseMode, (next) => {
 const selectMouseTab = (mode: DosMouseMode) => {
   activeTab.value = mode
   mouseMode.value = mode
+  // In landscape Direct mode, dismiss the floating bar completely so nothing obscures the game UI
+  if (props.mode === 'landscape' && mode === 'direct') {
+    toolbarOpen.value = false
+  }
 }
 
 // Trackpad pointer state
@@ -463,7 +467,7 @@ onBeforeUnmount(() => {
 
     <!-- Full-screen transparent direct tap-to-click surface over the game -->
     <div
-      v-if="activeTab === 'direct'"
+      v-if="toolbarOpen ? activeTab === 'direct' : mouseMode === 'direct'"
       role="application"
       aria-label="Écran tactile direct MS-DOS"
       class="direct-surface pointer-events-auto absolute inset-0 z-0"
@@ -488,7 +492,7 @@ onBeforeUnmount(() => {
 
     <!-- Full-screen transparent relative trackpad over the game -->
     <div
-      v-if="activeTab === 'trackpad'"
+      v-if="toolbarOpen ? activeTab === 'trackpad' : mouseMode === 'trackpad'"
       role="application"
       aria-label="Trackpad tactile relatif MS-DOS"
       class="trackpad-surface pointer-events-auto absolute inset-0 z-0"
@@ -500,7 +504,7 @@ onBeforeUnmount(() => {
 
     <!-- Floating directional pad overlay (landscape Pad mode) -->
     <div
-      v-if="activeTab === 'pad'"
+      v-if="toolbarOpen && activeTab === 'pad'"
       class="pointer-events-none relative z-10 my-auto flex items-center justify-between px-2"
     >
       <div class="pointer-events-auto grid grid-cols-3 gap-1.5 rounded-2xl bg-dark/55 p-2 backdrop-blur-sm">
@@ -582,7 +586,7 @@ onBeforeUnmount(() => {
 
     <!-- Floating custom shortcuts overlay (landscape Perso mode) -->
     <div
-      v-if="activeTab === 'custom' && !landscapeBarCollapsed"
+      v-if="toolbarOpen && activeTab === 'custom'"
       class="pointer-events-auto relative z-10 mx-auto mb-1.5 flex max-w-xl flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-dark/80 px-2.5 py-2 backdrop-blur-sm"
     >
       <div
@@ -650,20 +654,9 @@ onBeforeUnmount(() => {
       </form>
     </div>
 
-    <!-- Compact floating pill bar at bottom of landscape screen -->
-    <div class="relative z-10 flex items-center justify-center">
-      <button
-        v-if="landscapeBarCollapsed"
-        type="button"
-        aria-label="Afficher la barre DOS"
-        class="pointer-events-auto min-h-0 rounded-full border border-neon-cyan/40 bg-dark/75 px-3 py-1 text-[11px] font-medium text-neon-cyan shadow-lg backdrop-blur-sm"
-        @click="landscapeBarCollapsed = false"
-      >
-        ▲ {{ activeTab === 'trackpad' ? 'Trackpad' : activeTab === 'direct' ? 'Direct' : activeTab === 'pad' ? 'Pad' : 'Perso' }}
-      </button>
-
+    <!-- Compact floating pill bar at bottom of landscape screen (fully hidden when toolbarOpen is false; reopened via top-left ☰ → 🎮) -->
+    <div v-if="toolbarOpen" class="relative z-10 flex items-center justify-center">
       <div
-        v-else
         class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-neon-cyan/30 bg-dark/78 px-2 py-1 shadow-xl backdrop-blur-md"
       >
         <button
@@ -775,7 +768,7 @@ onBeforeUnmount(() => {
           type="button"
           class="min-h-0 rounded-full border border-slate-700 bg-dark/80 px-2 py-1 text-[11px] text-slate-400"
           aria-label="Masquer la barre DOS"
-          @click="landscapeBarCollapsed = true"
+          @click="toolbarOpen = false"
         >
           ▾
         </button>

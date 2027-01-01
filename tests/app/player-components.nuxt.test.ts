@@ -201,11 +201,12 @@ describe('DosVirtualControls', () => {
     wrapper.unmount()
   })
 
-  it('renders landscape overlay with full-screen Direct tap-to-click surface, two-finger right click, Trackpad switch, and collapsible bar', async () => {
+  it('renders landscape overlay with full-screen Direct tap-to-click surface, two-finger right click, Trackpad switch, and zero residual pill when hidden', async () => {
     const wrapper = await mountSuspended(DosVirtualControls, {
       props: {
         mode: 'landscape',
         rightClickArmed: false,
+        toolbarOpen: true,
         customShortcuts: [],
       },
     })
@@ -253,12 +254,24 @@ describe('DosVirtualControls', () => {
     await trackpad.trigger('pointerup', { pointerId: 21, clientX: 80, clientY: 40 })
     expect(wrapper.emitted('mouseClick')?.[0]).toEqual([1])
 
-    // Collapse & re-expand floating bottom pill
-    await wrapper.find('button[aria-label="Masquer la barre DOS"]').trigger('click')
-    const reopenBtn = wrapper.find('button[aria-label="Afficher la barre DOS"]')
-    expect(reopenBtn.exists()).toBe(true)
-    await reopenBtn.trigger('click')
-    expect(wrapper.find('button[aria-label="Masquer la barre DOS"]').exists()).toBe(true)
+    // Selecting Direct in landscape dismisses the bottom bar completely with NO residual collapsed pill
+    const directBtn = wrapper.findAll('button').find((b) => b.text() === 'Direct')
+    await directBtn?.trigger('click')
+    expect(wrapper.emitted('update:mouseMode')?.at(-1)).toEqual(['direct'])
+    expect(wrapper.emitted('update:toolbarOpen')?.at(-1)).toEqual([false])
+
+    await wrapper.setProps({ toolbarOpen: false, mouseMode: 'direct' })
+    expect(wrapper.find('button[aria-label="Masquer la barre DOS"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Afficher la barre DOS"]').exists()).toBe(false)
+    // Direct full-screen tap surface remains active even with toolbar completely hidden
+    expect(wrapper.find('[aria-label="Écran tactile direct MS-DOS"]').exists()).toBe(true)
+
+    // Reopening toolbar (e.g. via top-left ☰ -> 🎮) restores the bar and ▾ hides it cleanly without any pill
+    await wrapper.setProps({ toolbarOpen: true })
+    const hideBtn = wrapper.find('button[aria-label="Masquer la barre DOS"]')
+    expect(hideBtn.exists()).toBe(true)
+    await hideBtn.trigger('click')
+    expect(wrapper.emitted('update:toolbarOpen')?.at(-1)).toEqual([false])
 
     wrapper.unmount()
   })

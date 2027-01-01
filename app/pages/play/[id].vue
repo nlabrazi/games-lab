@@ -57,6 +57,8 @@ const cloudDialogOpen = ref(false)
 const helpDialogOpen = ref(false)
 const dosRightClickArmed = ref(false)
 const dosMouseMode = ref<DosMouseMode>('direct')
+const dosLandscapeBarOpen = ref(false)
+const dosNativeSidebarOpen = ref(false)
 const toastMessage = ref('')
 const drawerStatusMessage = ref('')
 const drawerErrorMessage = ref('')
@@ -148,6 +150,33 @@ const isHeaderCollapsed = computed(() => {
 
 const toggleHeaderCollapsed = () => {
   headerCollapsedPref.value = !isHeaderCollapsed.value
+}
+
+const isTouchControlsVisible = computed(() =>
+  isDos.value && !isPortrait.value ? dosLandscapeBarOpen.value : showTouchOverlay.value,
+)
+
+const handleToggleTouchControls = () => {
+  if (isDos.value && !isPortrait.value) {
+    dosLandscapeBarOpen.value = !dosLandscapeBarOpen.value
+    if (dosLandscapeBarOpen.value && !showTouchOverlay.value) {
+      showTouchOverlay.value = true
+    }
+    return
+  }
+  showTouchOverlay.value = !showTouchOverlay.value
+}
+
+const handleToggleDosNativeSidebar = () => {
+  dosNativeSidebarOpen.value = dosEmu.toggleNativeSidebar(isTouchDevice.value)
+}
+
+const startDosSession = async (targetGame: LibraryGame, romBytes: Uint8Array) => {
+  if (!dosContainerRef.value) return
+  dosNativeSidebarOpen.value = false
+  await dosEmu.start(dosContainerRef.value, targetGame, romBytes, {
+    isTouchDevice: isTouchDevice.value,
+  })
 }
 
 const activeSlots = computed<readonly SaveSlotId[]>(() =>
@@ -312,7 +341,7 @@ const handleImportSlot = async (slot: SaveSlotId, file: File) => {
       cachedDosRomBytes &&
       game.value
     ) {
-      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+      await startDosSession(game.value, cachedDosRomBytes)
     } else if (
       !isDos.value &&
       slot === 'sram' &&
@@ -382,7 +411,7 @@ const handlePullCloud = async (slot: SaveSlotId) => {
     ) {
       // Restart DOSBox with persistFirst=false so the pulled save is applied immediately without being overwritten
       savesDrawerOpen.value = false
-      await dosEmu.start(dosContainerRef.value, game.value, cachedDosRomBytes)
+      await startDosSession(game.value, cachedDosRomBytes)
       drawerStatusMessage.value = 'Sauvegarde disque MS-DOS récupérée et rechargée.'
       showToast('Sauvegarde MS-DOS chargée ☁')
     } else if (
@@ -518,7 +547,7 @@ const handleChangeDosExecutable = async (executable: string) => {
       executable === DOS_PROMPT_SENTINEL ? 'Invite MS-DOS (C:\\>)' : `Lancement : ${executable}`,
     )
     if (dosContainerRef.value && cachedDosRomBytes) {
-      await dosEmu.start(dosContainerRef.value, updated, cachedDosRomBytes)
+      await startDosSession(updated, cachedDosRomBytes)
     }
   }
 }
@@ -533,10 +562,14 @@ let containerDirectMaxPointers = 0
 let containerDirectLastPoint = { x: 0, y: 0 }
 
 const shouldInterceptDosContainerTouch = (event: PointerEvent): boolean => {
-  if (!isDos.value) return false
+  if (!isDos.value || dosNativeSidebarOpen.value) return false
   if (dosRightClickArmed.value) return true
   if (containerDirectPointers.has(event.pointerId)) return true
-  return isPortrait.value && dosMouseMode.value === 'direct' && event.pointerType !== 'mouse'
+  return (
+    dosMouseMode.value === 'direct' &&
+    event.pointerType !== 'mouse' &&
+    (isPortrait.value || !showTouchOverlay.value)
+  )
 }
 
 const handleDosContainerPointerDown = (event: PointerEvent) => {
@@ -714,6 +747,8 @@ onMounted(async () => {
   }
   game.value = found
   dosMouseMode.value = found.dosMouseMode ?? 'direct'
+  dosLandscapeBarOpen.value =
+    isTouchDevice.value && !hasPhysicalGamepad.value && dosMouseMode.value !== 'direct'
 
   const romBytes = await readRomBinary(found.gameHash)
   if (!romBytes || romBytes.byteLength === 0) {
@@ -742,9 +777,7 @@ onMounted(async () => {
 
   if (getSystemDefinition(found.systemId).engine === 'jsdos') {
     cachedDosRomBytes = romBytes
-    if (dosContainerRef.value) {
-      await dosEmu.start(dosContainerRef.value, found, romBytes)
-    }
+    await startDosSession(found, romBytes)
   } else if (consoleCanvasRef.value) {
     cachedConsoleRomBytes = romBytes
     await consoleEmu.start(consoleCanvasRef.value, found, romBytes, initialPrimarySave?.data)
@@ -883,6 +916,19 @@ onBeforeUnmount(async () => {
         </template>
 
         <button
+          v-if="isDos && isReady"
+          type="button"
+          class="retro-btn-secondary px-2.5 py-1.5 text-xs"
+          :class="dosNativeSidebarOpen ? 'border-neon-cyan/60 text-neon-cyan' : ''"
+          :aria-pressed="dosNativeSidebarOpen"
+          aria-label="Afficher ou masquer les options js-dos"
+          title="Options js-dos (souris, curseur, ratio, volume, CPU)"
+          @click="handleToggleDosNativeSidebar"
+        >
+          ⚙ js-dos
+        </button>
+
+        <button
           type="button"
           class="retro-btn-primary px-3 py-1.5 text-xs"
           :disabled="!game"
@@ -894,10 +940,10 @@ onBeforeUnmount(async () => {
         <button
           type="button"
           class="retro-btn-secondary px-2.5 py-1.5 text-xs"
-          :class="showTouchOverlay ? 'border-neon-cyan/60 text-neon-cyan' : ''"
-          :aria-pressed="showTouchOverlay"
+          :class="isTouchControlsVisible ? 'border-neon-cyan/60 text-neon-cyan' : ''"
+          :aria-pressed="isTouchControlsVisible"
           aria-label="Afficher ou masquer la manette tactile"
-          @click="showTouchOverlay = !showTouchOverlay"
+          @click="handleToggleTouchControls"
         >
           🎮
         </button>
@@ -1025,10 +1071,17 @@ onBeforeUnmount(async () => {
           @toggle-fast-forward="consoleEmu.toggleFastForward()"
         />
 
-        <!-- Landscape full-screen transparent Direct / Trackpad overlay & floating pill (MS-DOS) -->
+        <!-- Landscape full-screen transparent Direct / Trackpad overlay & toggleable bottom bar (MS-DOS) -->
         <DosVirtualControls
-          v-if="isDos && showTouchOverlay && !isPortrait && isReady"
+          v-if="
+            isDos &&
+            (showTouchOverlay || dosLandscapeBarOpen) &&
+            !dosNativeSidebarOpen &&
+            !isPortrait &&
+            isReady
+          "
           v-model:right-click-armed="dosRightClickArmed"
+          v-model:toolbar-open="dosLandscapeBarOpen"
           :mouse-mode="dosMouseMode"
           mode="landscape"
           :custom-shortcuts="game?.dosShortcuts ?? []"
