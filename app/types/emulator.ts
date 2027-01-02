@@ -77,8 +77,19 @@ export type DosCyclesPreset = 'auto' | 'fixed 8000' | 'fixed 15000' | 'fixed 250
 
 export type DosMouseMode = 'direct' | 'trackpad'
 
+export interface GameMetadataCandidate {
+  id: string
+  title: string
+  description: string
+  coverUrl?: string
+  releaseYear?: number
+  genres?: string[]
+  source: 'igdb' | 'wikipedia-fr' | 'wikipedia-en'
+}
+
 export interface CloudLibraryEntry {
   gameHash: string
+  linkedHashes?: string[]
   title: string
   systemId: SystemId
   fileName: string
@@ -86,6 +97,8 @@ export interface CloudLibraryEntry {
   description?: string
   coverUrl?: string
   fallbackCoverUrl?: string
+  releaseYear?: number
+  genres?: string[]
   favorite: boolean
   addedAt: string
   lastPlayedAt: string | null
@@ -102,14 +115,22 @@ export interface CloudLibraryEntry {
   cloudSaveUpdatedAt?: string
 }
 
+export interface CloudLinkSuggestion {
+  localGame: LibraryGame
+  candidate: CloudLibraryEntry
+}
+
 export interface LibraryGame {
   id: string
   gameHash: string
+  saveKey?: string
   title: string
   description?: string
   descriptionChecked?: boolean
   coverUrl?: string
   fallbackCoverUrl?: string
+  releaseYear?: number
+  genres?: string[]
   fileName: string
   systemId: SystemId
   sizeBytes: number

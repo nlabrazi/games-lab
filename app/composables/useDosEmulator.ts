@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { LibraryGame } from '~/types/emulator'
 import { computeDosSaveContentSignature, prepareDosBundleBytes } from '~/utils/dos-zip'
+import { resolveSaveKey } from '~/utils/game-identity'
 import { loadLocalSlot, saveLocalSlot } from '~/utils/save-store'
 
 interface DosFsChanges {
@@ -147,7 +148,8 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
     errorMessage.value = ''
     statusMessage.value = 'Chargement du lecteur MS-DOS...'
     activeContainer = container
-    activeGameHash = game.gameHash
+    const targetSaveKey = resolveSaveKey(game)
+    activeGameHash = targetSaveKey
     lastPersistedSignature = null
 
     try {
@@ -185,9 +187,9 @@ export const useDosEmulator = (callbacks: UseDosEmulatorCallbacks = {}) => {
         noCloud: true,
         noNetworking: true,
         fsChanges: {
-          urlToKey: () => game.gameHash,
+          urlToKey: () => targetSaveKey,
           pull: async () => {
-            const local = await loadLocalSlot(game.gameHash, 'dos')
+            const local = await loadLocalSlot(targetSaveKey, 'dos')
             if (!local?.data) return null
             const signature = await computeDosSaveContentSignature(local.data)
             if (!signature) return null

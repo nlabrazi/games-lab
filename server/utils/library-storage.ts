@@ -28,6 +28,7 @@ export interface CloudDosShortcut {
 
 export interface CloudLibraryEntry {
   gameHash: string
+  linkedHashes?: string[]
   title: string
   systemId: string
   fileName: string
@@ -35,6 +36,8 @@ export interface CloudLibraryEntry {
   description?: string
   coverUrl?: string
   fallbackCoverUrl?: string
+  releaseYear?: number
+  genres?: string[]
   favorite: boolean
   addedAt: string
   lastPlayedAt: string | null
@@ -115,6 +118,20 @@ const sanitizeShortcuts = (value: unknown): CloudDosShortcut[] | undefined => {
   return cleaned.length > 0 ? cleaned : undefined
 }
 
+const sanitizeLinkedHashes = (value: unknown, primaryHash: string): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const unique = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim().toLowerCase()
+    if (clean && clean !== primaryHash && GAME_HASH_PATTERN.test(clean)) {
+      unique.add(clean)
+      if (unique.size >= 16) break
+    }
+  }
+  return unique.size > 0 ? Array.from(unique) : undefined
+}
+
 export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null => {
   if (!input || typeof input !== 'object') return null
   const raw = input as Record<string, unknown>
@@ -146,8 +163,25 @@ export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null =
         .slice(0, 64)
     : undefined
 
+  const releaseYear =
+    typeof raw.releaseYear === 'number' &&
+    Number.isInteger(raw.releaseYear) &&
+    raw.releaseYear >= 1970 &&
+    raw.releaseYear <= 2035
+      ? raw.releaseYear
+      : undefined
+  const genres = Array.isArray(raw.genres)
+    ? raw.genres
+        .map((g) => sanitizeText(g, 32))
+        .filter((g): g is string => Boolean(g))
+        .slice(0, 4)
+    : undefined
+
+  const linkedHashes = sanitizeLinkedHashes(raw.linkedHashes, gameHash)
+
   return {
     gameHash,
+    linkedHashes,
     title,
     systemId,
     fileName,
@@ -155,6 +189,8 @@ export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null =
     description: sanitizeText(raw.description, 600),
     coverUrl: sanitizeCoverUrl(raw.coverUrl),
     fallbackCoverUrl: sanitizeCoverUrl(raw.fallbackCoverUrl),
+    releaseYear,
+    genres: genres && genres.length > 0 ? genres : undefined,
     favorite: Boolean(raw.favorite),
     addedAt: sanitizeIsoDate(raw.addedAt, now),
     lastPlayedAt:
@@ -234,12 +270,23 @@ const mergeEntry = (
         : secondary.lastPlayedAt
       : (primary.lastPlayedAt ?? secondary.lastPlayedAt)
 
+  const mergedAliases = new Set<string>()
+  for (const hash of [...(existing.linkedHashes ?? []), ...(incoming.linkedHashes ?? [])]) {
+    if (hash !== primary.gameHash && GAME_HASH_PATTERN.test(hash)) {
+      mergedAliases.add(hash)
+    }
+  }
+  const linkedHashes = mergedAliases.size > 0 ? Array.from(mergedAliases).slice(0, 16) : undefined
+
   return {
     ...secondary,
     ...primary,
+    linkedHashes,
     description: primary.description ?? secondary.description,
     coverUrl: primary.coverUrl ?? secondary.coverUrl,
     fallbackCoverUrl: primary.fallbackCoverUrl ?? secondary.fallbackCoverUrl,
+    releaseYear: primary.releaseYear ?? secondary.releaseYear,
+    genres: primary.genres ?? secondary.genres,
     lastPlayedAt: latestLastPlayed,
     playTimeSeconds: Math.max(existing.playTimeSeconds, incoming.playTimeSeconds),
     addedAt:

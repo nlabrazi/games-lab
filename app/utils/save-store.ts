@@ -353,3 +353,33 @@ export const shouldAutoPullCloudSlot = (
 
   return false
 }
+
+/**
+ * Avoids redundant IndexedDB writes and cloud uploads when a periodic/background
+ * capture produces the exact same binary digest as the existing slot.
+ */
+export const shouldPersistSlotUpdate = (
+  existing: Pick<LocalSaveRecord, 'sha256'> | null,
+  nextSha256: string,
+): boolean => {
+  if (!nextSha256) return false
+  return existing?.sha256 !== nextSha256
+}
+
+/**
+ * Restores an autosave state on launch unless a strictly newer SRAM save (> 5 s newer)
+ * was explicitly pulled or imported, preventing an older state from masking newer progress.
+ */
+export const shouldAutoRestoreAutosave = (
+  autosave: Pick<LocalSaveRecord, 'data' | 'updatedAt'> | null,
+  sram: Pick<LocalSaveRecord, 'updatedAt'> | null,
+): boolean => {
+  if (!autosave || autosave.data.byteLength === 0) return false
+  if (!sram) return true
+  const autoMs = Date.parse(autosave.updatedAt)
+  const sramMs = Date.parse(sram.updatedAt)
+  if (Number.isFinite(autoMs) && Number.isFinite(sramMs) && sramMs - autoMs > 5_000) {
+    return false
+  }
+  return true
+}

@@ -225,6 +225,12 @@ onBeforeUnmount(() => {
       >
         Astuce MS-DOS : sauvegarde d'abord dans le menu interne du jeu, puis Games Lab synchronise automatiquement les fichiers du disque C:.
       </p>
+      <p
+        v-else
+        class="mt-3 rounded-lg border border-neon-cyan/25 bg-neon-cyan/10 px-3 py-2 text-xs text-cyan-100"
+      >
+        Autosave actif : ta partie est capturée automatiquement toutes les 2 min, en arrière-plan et en quittant (avec repli SRAM en sécurité). Utilise ↺ pour redémarrer depuis l'écran titre.
+      </p>
 
       <p
         v-if="props.statusMessage"

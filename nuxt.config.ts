@@ -19,6 +19,8 @@ export default defineNuxtConfig({
     biosDir: defaultBiosDir,
     syncPassword: '',
     sessionSecret: '',
+    igdbClientId: '',
+    igdbClientSecret: '',
     public: {
       umami: {
         websiteId: '1477bf65-b3e0-48dd-9e06-ac9bdc3a8f04',
@@ -36,7 +38,7 @@ export default defineNuxtConfig({
       libretroCoresBaseUrl: '',
     },
   },
-  css: ['~/assets/css/base.css', '~/assets/css/crt.css'],
+  css: ['~/assets/css/base.css'],
   app: {
     head: {
       htmlAttrs: {

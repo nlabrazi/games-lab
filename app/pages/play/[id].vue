@@ -24,6 +24,8 @@ import {
   projectClientPointToCanvas,
 } from '~/utils/dos-mouse'
 import { DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
+import { computeSha256Hex } from '~/utils/game-hash'
+import { resolveSaveKey } from '~/utils/game-identity'
 import { getLibraryGame, readRomBinary } from '~/utils/rom-storage'
 import {
   CloudSaveConflictError,
@@ -38,10 +40,13 @@ import {
   reconcileGameSaves,
   saveLocalSlot,
   shouldAutoPullCloudSlot,
+  shouldAutoRestoreAutosave,
+  shouldPersistSlotUpdate,
 } from '~/utils/save-store'
 
 const route = useRoute()
 const gameHash = computed(() => String(route.params.id ?? ''))
+const saveKey = computed(() => (game.value ? resolveSaveKey(game.value) : gameHash.value))
 
 const playerShellRef = ref<HTMLElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
@@ -68,6 +73,11 @@ const cloudSaves = ref<CloudSaveMeta[]>([])
 
 let toastTimeout: ReturnType<typeof setTimeout> | null = null
 let autoSaveInterval: ReturnType<typeof setInterval> | null = null
+let consoleAutosaveTickCount = 0
+let autosaveRestoreTimer: ReturnType<typeof setTimeout> | null = null
+let isPersistingAutosave = false
+let lastSramSha: string | null = null
+let lastAutosaveSha: string | null = null
 let sessionStartedAt = 0
 let orientationQuery: MediaQueryList | null = null
 let stageResizeObserver: ResizeObserver | null = null
@@ -114,7 +124,7 @@ const dosEmu = useDosEmulator({
   onSavePersisted: async () => {
     await refreshSaveSummaries()
     if (cloudAuthenticated.value && game.value) {
-      const local = await loadLocalSlot(game.value.gameHash, 'dos')
+      const local = await loadLocalSlot(saveKey.value, 'dos')
       if (local) {
         try {
           await pushSlotToCloud(local, {
@@ -198,9 +208,9 @@ const showToast = (message: string) => {
 
 const refreshSaveSummaries = async () => {
   if (!game.value) return
-  localSaves.value = await listLocalSavesForGame(game.value.gameHash)
+  localSaves.value = await listLocalSavesForGame(saveKey.value)
   if (cloudAuthenticated.value) {
-    cloudSaves.value = await listCloudSavesForGame(game.value.gameHash).catch(() => [])
+    cloudSaves.value = await listCloudSavesForGame(saveKey.value).catch(() => [])
   } else {
     cloudSaves.value = []
   }
@@ -217,8 +227,17 @@ const persistActiveBatterySave = async (pushCloudIfPossible = true) => {
   const sram = await consoleEmu.captureSram()
   if (!sram || sram.byteLength === 0) return
 
+  const nextSha = await computeSha256Hex(sram)
+  const existing = await loadLocalSlot(saveKey.value, 'sram')
+  if (
+    !shouldPersistSlotUpdate(existing ?? (lastSramSha ? { sha256: lastSramSha } : null), nextSha)
+  ) {
+    return
+  }
+  lastSramSha = nextSha
+
   const saved = await saveLocalSlot({
-    gameHash: game.value.gameHash,
+    gameHash: saveKey.value,
     slot: 'sram',
     data: sram,
   })
@@ -229,6 +248,52 @@ const persistActiveBatterySave = async (pushCloudIfPossible = true) => {
     }).catch(() => undefined)
   }
   await refreshSaveSummaries()
+}
+
+const persistConsoleAutosave = async (pushCloudIfPossible = true) => {
+  if (
+    !game.value ||
+    isDos.value ||
+    !consoleEmu.isReady.value ||
+    !system.value?.supportsSaveStates ||
+    isPersistingAutosave
+  ) {
+    return
+  }
+
+  isPersistingAutosave = true
+  try {
+    const captured = await consoleEmu.captureState().catch(() => null)
+    if (!captured || captured.data.byteLength === 0) return
+
+    const nextSha = await computeSha256Hex(captured.data)
+    const existing = await loadLocalSlot(saveKey.value, 'autosave')
+    if (
+      !shouldPersistSlotUpdate(
+        existing ?? (lastAutosaveSha ? { sha256: lastAutosaveSha } : null),
+        nextSha,
+      )
+    ) {
+      return
+    }
+    lastAutosaveSha = nextSha
+
+    const saved = await saveLocalSlot({
+      gameHash: saveKey.value,
+      slot: 'autosave',
+      data: captured.data,
+      thumbnailDataUrl: captured.thumbnailDataUrl,
+    })
+    if (pushCloudIfPossible && cloudAuthenticated.value) {
+      await pushSlotToCloud(saved, {
+        gameTitle: game.value.title,
+        systemId: game.value.systemId,
+      }).catch(() => undefined)
+    }
+    await refreshSaveSummaries()
+  } finally {
+    isPersistingAutosave = false
+  }
 }
 
 const handleSaveSlot = async (slot: SaveSlotId) => {
@@ -247,16 +312,16 @@ const handleSaveSlot = async (slot: SaveSlotId) => {
           "Aucune sauvegarde détectée sur le disque C:. Sauvegarde d'abord dans le menu du jeu avant d'enregistrer ici.",
         )
       }
-      record = await loadLocalSlot(game.value.gameHash, 'dos')
+      record = await loadLocalSlot(saveKey.value, 'dos')
     } else if (slot === 'sram') {
       const sram = await consoleEmu.captureSram()
       if (!sram) throw new Error("Ce jeu n'a pas encore généré de sauvegarde SRAM.")
-      record = await saveLocalSlot({ gameHash: game.value.gameHash, slot: 'sram', data: sram })
+      record = await saveLocalSlot({ gameHash: saveKey.value, slot: 'sram', data: sram })
     } else {
       const captured = await consoleEmu.captureState()
       if (!captured) throw new Error('Impossible de capturer un état pour ce jeu.')
       record = await saveLocalSlot({
-        gameHash: game.value.gameHash,
+        gameHash: saveKey.value,
         slot,
         data: captured.data,
         thumbnailDataUrl: captured.thumbnailDataUrl,
@@ -298,7 +363,7 @@ const handleLoadSlot = async (slot: SaveSlotId) => {
   drawerErrorMessage.value = ''
 
   try {
-    const local = await loadLocalSlot(game.value.gameHash, slot)
+    const local = await loadLocalSlot(saveKey.value, slot)
     if (!local) throw new Error('Aucune sauvegarde locale trouvée pour ce slot.')
     await consoleEmu.restoreState(local.data)
     savesDrawerOpen.value = false
@@ -313,7 +378,7 @@ const handleLoadSlot = async (slot: SaveSlotId) => {
 
 const handleExportSlot = async (slot: SaveSlotId) => {
   if (!game.value) return
-  const local = await loadLocalSlot(game.value.gameHash, slot)
+  const local = await loadLocalSlot(saveKey.value, slot)
   if (!local) return
   exportSaveToDownload(local, game.value.title)
   drawerStatusMessage.value = 'Fichier de sauvegarde téléchargé.'
@@ -328,7 +393,7 @@ const handleImportSlot = async (slot: SaveSlotId, file: File) => {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
     await saveLocalSlot({
-      gameHash: game.value.gameHash,
+      gameHash: saveKey.value,
       slot,
       data: bytes,
     })
@@ -371,7 +436,7 @@ const handlePushCloud = async (slot: SaveSlotId, force: boolean) => {
   drawerErrorMessage.value = ''
 
   try {
-    const local = await loadLocalSlot(game.value.gameHash, slot)
+    const local = await loadLocalSlot(saveKey.value, slot)
     if (!local) throw new Error('Aucune sauvegarde locale à envoyer.')
     await pushSlotToCloud(local, {
       gameTitle: game.value.title,
@@ -395,7 +460,7 @@ const handlePullCloud = async (slot: SaveSlotId) => {
   drawerErrorMessage.value = ''
 
   try {
-    const pulled = await pullSlotFromCloud(game.value.gameHash, slot)
+    const pulled = await pullSlotFromCloud(saveKey.value, slot)
     await refreshSaveSummaries()
     if (!isDos.value && slot !== 'sram' && isReady.value) {
       await consoleEmu.restoreState(pulled.data)
@@ -441,7 +506,7 @@ const handleDeleteSlot = async (slot: SaveSlotId) => {
   if (!game.value) return
   busySlot.value = slot
   try {
-    await deleteLocalSlot(game.value.gameHash, slot)
+    await deleteLocalSlot(saveKey.value, slot)
     await refreshSaveSummaries()
     drawerStatusMessage.value = 'Sauvegarde locale supprimée.'
   } finally {
@@ -686,11 +751,14 @@ const scheduleConsoleResize = () => {
 
 const handleVisibilityChange = () => {
   if (document.visibilityState === 'hidden') {
+    if (!isDos.value && consoleEmu.isReady.value) {
+      void persistConsoleAutosave(true)
+    }
+    void persistActiveBatterySave(true)
     if (!isDos.value && consoleEmu.isReady.value && !consoleEmu.isPaused.value) {
       consoleEmu.pause()
       autoPausedByVisibility = true
     }
-    void persistActiveBatterySave(true)
     void releaseWakeLock()
   } else if (document.visibilityState === 'visible') {
     if (autoPausedByVisibility && !isDos.value && consoleEmu.isReady.value) {
@@ -701,6 +769,13 @@ const handleVisibilityChange = () => {
       void acquireWakeLock()
     }
   }
+}
+
+const handlePageHide = () => {
+  if (!isDos.value && consoleEmu.isReady.value) {
+    void persistConsoleAutosave(true)
+  }
+  void persistActiveBatterySave(true)
 }
 
 const updateOrientation = () => {
@@ -729,6 +804,7 @@ onMounted(async () => {
   orientationQuery = window.matchMedia('(orientation: portrait)')
   orientationQuery.addEventListener('change', updateOrientation)
   document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('pagehide', handlePageHide)
 
   if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
     stageResizeObserver = new ResizeObserver(() => {
@@ -758,45 +834,94 @@ onMounted(async () => {
 
   await refreshSaveSummaries()
 
-  // Auto-pull initial or newer SRAM / DOS save from cloud without overwriting unsynced local progress
-  const primarySlot: SaveSlotId =
-    getSystemDefinition(found.systemId).engine === 'jsdos' ? 'dos' : 'sram'
-  let initialPrimarySave = await loadLocalSlot(found.gameHash, primarySlot)
+  // Auto-pull initial or newer SRAM / DOS save (and console autosave) from cloud without overwriting local progress
+  const activeSaveKey = resolveSaveKey(found)
+  const targetSystem = getSystemDefinition(found.systemId)
+  const primarySlot: SaveSlotId = targetSystem.engine === 'jsdos' ? 'dos' : 'sram'
+  let initialPrimarySave = await loadLocalSlot(activeSaveKey, primarySlot)
   const cloudPrimaryMeta = cloudSaves.value.find((s) => s.slot === primarySlot) ?? null
   if (cloudAuthenticated.value && shouldAutoPullCloudSlot(initialPrimarySave, cloudPrimaryMeta)) {
-    const pulled = await pullSlotFromCloud(found.gameHash, primarySlot).catch(() => null)
+    const pulled = await pullSlotFromCloud(activeSaveKey, primarySlot).catch(() => null)
     if (pulled) {
       initialPrimarySave = pulled
       showToast('Sauvegarde cloud récupérée')
       await refreshSaveSummaries()
     }
   }
+  lastSramSha = primarySlot === 'sram' ? (initialPrimarySave?.sha256 ?? null) : null
+
+  let initialAutosave: LocalSaveRecord | null = null
+  if (targetSystem.supportsSaveStates) {
+    initialAutosave = await loadLocalSlot(activeSaveKey, 'autosave')
+    const cloudAutoMeta = cloudSaves.value.find((s) => s.slot === 'autosave') ?? null
+    if (cloudAuthenticated.value && shouldAutoPullCloudSlot(initialAutosave, cloudAutoMeta)) {
+      const pulledAuto = await pullSlotFromCloud(activeSaveKey, 'autosave').catch(() => null)
+      if (pulledAuto) {
+        initialAutosave = pulledAuto
+        await refreshSaveSummaries()
+      }
+    }
+    lastAutosaveSha = initialAutosave?.sha256 ?? null
+  }
 
   sessionStartedAt = Date.now()
   void touchLastPlayed(found.gameHash, 0)
 
-  if (getSystemDefinition(found.systemId).engine === 'jsdos') {
+  if (targetSystem.engine === 'jsdos') {
     cachedDosRomBytes = romBytes
     await startDosSession(found, romBytes)
   } else if (consoleCanvasRef.value) {
     cachedConsoleRomBytes = romBytes
-    await consoleEmu.start(consoleCanvasRef.value, found, romBytes, initialPrimarySave?.data)
+    const started = await consoleEmu.start(
+      consoleCanvasRef.value,
+      found,
+      romBytes,
+      initialPrimarySave?.data,
+    )
+    if (started && shouldAutoRestoreAutosave(initialAutosave, initialPrimarySave)) {
+      const stateBytes = initialAutosave?.data
+      if (stateBytes) {
+        autosaveRestoreTimer = setTimeout(() => {
+          autosaveRestoreTimer = null
+          if (!consoleEmu.isReady.value) return
+          void consoleEmu
+            .restoreState(stateBytes)
+            .then((restored) => {
+              if (restored) {
+                showToast('Partie reprise (autosave)')
+              }
+            })
+            .catch(() => {
+              // Core version mismatch or unsupported state: keep running safely with SRAM fallback
+              showToast('Reprise sur la sauvegarde cartouche (SRAM)')
+            })
+        }, 250)
+      }
+    }
   }
 
+  consoleAutosaveTickCount = 0
   autoSaveInterval = setInterval(() => {
+    if (document.visibilityState !== 'visible') return
     void persistActiveBatterySave(true)
+    consoleAutosaveTickCount += 1
+    if (!isDos.value && !consoleEmu.isPaused.value && consoleAutosaveTickCount % 2 === 0) {
+      void persistConsoleAutosave(true)
+    }
   }, 60_000)
 })
 
 onBeforeUnmount(async () => {
   dosClickScheduler.cancel()
   if (autoSaveInterval) clearInterval(autoSaveInterval)
+  if (autosaveRestoreTimer) clearTimeout(autosaveRestoreTimer)
   if (toastTimeout) clearTimeout(toastTimeout)
   if (resizeRafId !== null) cancelAnimationFrame(resizeRafId)
   stageResizeObserver?.disconnect()
   stageResizeObserver = null
   orientationQuery?.removeEventListener('change', updateOrientation)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('pagehide', handlePageHide)
   void releaseWakeLock()
 
   if (game.value && sessionStartedAt > 0) {
@@ -807,6 +932,7 @@ onBeforeUnmount(async () => {
   if (isDos.value) {
     await dosEmu.stop(true)
   } else {
+    await persistConsoleAutosave(true).catch(() => undefined)
     await persistActiveBatterySave(true).catch(() => undefined)
     await consoleEmu.stop()
   }

@@ -102,11 +102,14 @@ describe('/api/library cloud history endpoints', () => {
           games: [
             {
               gameHash: HASH_ONE,
+              linkedHashes: [HASH_TWO, 'invalid-short'],
               title: 'Chrono Trigger',
               systemId: 'snes',
               fileName: 'Chrono_Trigger.sfc',
               sizeBytes: 4_194_304,
               description: 'RPG temporel culte',
+              releaseYear: 1995,
+              genres: ['RPG', 'Adventure'],
               coverUrl: 'javascript:alert(1)',
               dosCycles: 'invalid-cycles',
               dosMouseMode: 'invalid-mode',
@@ -130,6 +133,9 @@ describe('/api/library cloud history endpoints', () => {
     const chrono = putRes.games.find((g) => g.gameHash === HASH_ONE)
     const zelda = putRes.games.find((g) => g.gameHash === HASH_TWO)
     expect(chrono?.title).toBe('Chrono Trigger')
+    expect(chrono?.linkedHashes).toEqual([HASH_TWO])
+    expect(chrono?.releaseYear).toBe(1995)
+    expect(chrono?.genres).toEqual(['RPG', 'Adventure'])
     expect(chrono?.coverUrl).toBeUndefined()
     expect(chrono?.dosCycles).toBeUndefined()
     expect(chrono?.dosMouseMode).toBeUndefined()
