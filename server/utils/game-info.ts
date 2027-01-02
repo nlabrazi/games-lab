@@ -11,9 +11,9 @@ const TWITCH_OAUTH_URL = 'https://id.twitch.tv/oauth2/token'
 const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games'
 const IGDB_IMAGE_ID_PATTERN = /^[a-z0-9_]+$/i
 
-const CACHE_TTL_FOUND_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+const CACHE_TTL_FOUND_MS = 180 * 24 * 60 * 60 * 1000 // 180 days (retro game metadata rarely changes)
 const CACHE_TTL_MISS_MS = 6 * 60 * 60 * 1000 // 6 hours
-const MAX_CACHE_ENTRIES = 500
+const MAX_CACHE_ENTRIES = 1000
 const REQUEST_TIMEOUT_MS = 5000
 const DISK_CACHE_FILE_NAME = '.cache/game-info-v2.json'
 
@@ -129,8 +129,28 @@ interface IgdbTokenState {
 
 const infoCache = new Map<string, CacheEntry>()
 const loadedDiskCachePaths = new Set<string>()
+const diskCacheWriteLocks = new Map<string, Promise<void>>()
 let igdbTokenState: IgdbTokenState | null = null
 let igdbTokenInFlight: Promise<string | null> | null = null
+
+const withDiskCacheLock = async <T>(cachePath: string, fn: () => Promise<T>): Promise<T> => {
+  const previous = diskCacheWriteLocks.get(cachePath) ?? Promise.resolve()
+  let release!: () => void
+  const current = new Promise<void>((resolveLock) => {
+    release = resolveLock
+  })
+  const chained = previous.then(() => current)
+  diskCacheWriteLocks.set(cachePath, chained)
+  await previous
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (diskCacheWriteLocks.get(cachePath) === chained) {
+      diskCacheWriteLocks.delete(cachePath)
+    }
+  }
+}
 
 export const clearGameInfoCache = () => {
   infoCache.clear()
@@ -231,22 +251,24 @@ const hydrateDiskCacheOnce = async (cachePath: string | null): Promise<void> => 
 
 const persistDiskCache = async (cachePath: string | null): Promise<void> => {
   if (!cachePath) return
-  const now = Date.now()
-  const entries: Record<string, CacheEntry> = {}
-  for (const [key, entry] of infoCache.entries()) {
-    if (entry.expiresAt > now) {
-      entries[key] = entry
+  await withDiskCacheLock(cachePath, async () => {
+    const now = Date.now()
+    const entries: Record<string, CacheEntry> = {}
+    for (const [key, entry] of infoCache.entries()) {
+      if (entry.expiresAt > now) {
+        entries[key] = entry
+      }
     }
-  }
 
-  const tmpPath = resolve(dirname(cachePath), `.game-info.${randomUUID()}.tmp`)
-  try {
-    await mkdir(dirname(cachePath), { recursive: true })
-    await writeFile(tmpPath, JSON.stringify({ version: 2, entries } satisfies DiskCachePayload))
-    await rename(tmpPath, cachePath)
-  } catch {
-    await rm(tmpPath, { force: true }).catch(() => undefined)
-  }
+    const tmpPath = resolve(dirname(cachePath), `.game-info.${randomUUID()}.tmp`)
+    try {
+      await mkdir(dirname(cachePath), { recursive: true })
+      await writeFile(tmpPath, JSON.stringify({ version: 2, entries } satisfies DiskCachePayload))
+      await rename(tmpPath, cachePath)
+    } catch {
+      await rm(tmpPath, { force: true }).catch(() => undefined)
+    }
+  })
 }
 
 const fetchIgdbAccessToken = async (

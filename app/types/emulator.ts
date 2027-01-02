@@ -99,6 +99,7 @@ export interface CloudLibraryEntry {
   fallbackCoverUrl?: string
   releaseYear?: number
   genres?: string[]
+  metadataValidated?: boolean
   favorite: boolean
   addedAt: string
   lastPlayedAt: string | null
@@ -115,6 +116,26 @@ export interface CloudLibraryEntry {
   cloudSaveUpdatedAt?: string
 }
 
+export interface GameCatalogEntry {
+  gameHash: string
+  linkedHashes?: string[]
+  title: string
+  systemId: SystemId
+  description?: string
+  coverUrl?: string
+  fallbackCoverUrl?: string
+  releaseYear?: number
+  genres?: string[]
+  dosExecutable?: string
+  dosAutoexec?: string
+  dosMountCdrom?: boolean
+  dosCycles?: DosCyclesPreset
+  dosMouseMode?: DosMouseMode
+  dosShortcuts?: DosCustomShortcut[]
+  validatedAt: string
+  updatedAt: string
+}
+
 export interface CloudLinkSuggestion {
   localGame: LibraryGame
   candidate: CloudLibraryEntry
@@ -127,6 +148,7 @@ export interface LibraryGame {
   title: string
   description?: string
   descriptionChecked?: boolean
+  metadataValidated?: boolean
   coverUrl?: string
   fallbackCoverUrl?: string
   releaseYear?: number

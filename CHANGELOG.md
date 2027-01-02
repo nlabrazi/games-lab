@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.7.0] - 2027-01-02
+
+### Added
+
+- **Persistent Local Cover Storage (`server/utils/cover-storage.ts`, `server/api/covers/[fileName].get.ts`)**:
+  - Automatically downloads and stores allowlisted IGDB, Libretro, and Wikimedia covers—as well as uploaded custom images up to `512 KiB` (replacing the legacy `60 KiB` inline base64 sync limit)—as content-addressed files in `dos-saves/covers/<sha256>.<ext>` with magic-byte validation, SSRF host/redirect checks, and atomic writes
+  - Serves cached covers via `GET /api/covers/[fileName]` with `Cache-Control: public, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, and `Cross-Origin-Resource-Policy: same-origin` so validated boxart loads instantaneously without external CDN dependencies and is automatically included in nightly BorgBackup snapshots
+- **Permanent Validated Game Catalog (`server/utils/game-catalog.ts`, `server/api/catalog/[gameHash].get.ts`)**:
+  - Persists validated game metadata (title, local `/api/covers/...` URL, description, release year, genres, `linkedHashes`, and MS-DOS presets) permanently in `dos-saves/game-catalog.json` (no expiration), surviving active library removals and restoring validated metadata automatically whenever a known ROM or alias is re-imported on any device
+
+### Fixed
+
+- **Exact-Hash ROM Re-Import Overwrite & JSON Write Concurrency (`app/composables/useLibrary.ts`, `server/utils/library-storage.ts`, `server/utils/game-info.ts`)**:
+  - Fixed `importFiles()` skipping cloud metadata restoration when re-importing a ROM with the exact same `gameHash`, which previously pushed a fresh unvalidated filename with a newer `updatedAt` and triggered redundant IGDB lookups
+  - Stripped Vue reactive `Proxy` wrappers from nested arrays (`genres`, `dosExecutables`, `dosShortcuts`) in `updateLibraryGame()` before IndexedDB `structuredClone`, preventing `DataCloneError` when restoring IGDB-enriched cloud entries on re-import or relink
+  - Guarded server-side `mergeEntry()` and client `syncCloudLibrary()` with `metadataValidated` so unvalidated raw imports can never overwrite already-validated titles/covers, upgraded local IndexedDB entries to localized `/api/covers/...` URLs seamlessly, added serialized in-memory write locks to `library-history.json`, `game-catalog.json`, and `.cache/game-info-v2.json`, and extended positive metadata cache TTL from `7` to `180` days
+
 ## [v1.6.0] - 2027-01-02
 
 ### Added

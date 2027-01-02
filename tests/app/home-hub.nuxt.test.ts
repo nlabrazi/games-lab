@@ -245,4 +245,90 @@ describe('Home Hub (pages/index.vue) — Poster Gallery, Active Filters & Cloud 
 
     wrapper.unmount()
   })
+
+  it('restores validated cover and title immediately on exact ROM re-import without re-querying /api/game-info', async () => {
+    const { computeRomFingerprint } = await import('../../app/utils/game-hash')
+    const romBytes = new Uint8Array([42, 43, 44, 45, 46, 47])
+    const romFile = new File([romBytes], 'ct_raw_dump_v1.sfc')
+    const exactHash = await computeRomFingerprint(new Blob([romBytes]))
+
+    const gameInfoCalls: string[] = []
+    const pushedTitles: string[] = []
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/auth/session')) {
+        return new Response(JSON.stringify({ configured: true, authenticated: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/game-info')) {
+        gameInfoCalls.push(url)
+        return new Response(JSON.stringify({ found: false, description: '' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/library') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}')) as {
+          games?: Array<{ title: string }>
+        }
+        for (const g of body.games ?? []) pushedTitles.push(g.title)
+        return new Response(JSON.stringify({ games: body.games ?? [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/library')) {
+        return new Response(
+          JSON.stringify({
+            games: [
+              {
+                gameHash: exactHash,
+                title: 'Chrono Trigger HD',
+                systemId: 'snes',
+                fileName: 'ct_raw_dump_v1.sfc',
+                sizeBytes: romBytes.byteLength,
+                description: 'Fiche déjà validée sur serveur.',
+                coverUrl: `/api/covers/${'a'.repeat(32)}.jpg`,
+                releaseYear: 1995,
+                genres: ['RPG'],
+                metadataValidated: true,
+                favorite: true,
+                addedAt: '2026-12-18T10:00:00.000Z',
+                lastPlayedAt: '2026-12-19T08:00:00.000Z',
+                playTimeSeconds: 420,
+                updatedAt: '2026-12-19T08:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ found: false, entry: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    const wrapper = await mountSuspended(IndexPage)
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Chrono Trigger HD')
+    })
+
+    const fileInput = wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]')
+    Object.defineProperty(fileInput.element, 'files', { value: [romFile], configurable: true })
+    await fileInput.trigger('change')
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Chrono Trigger HD')
+      expect(pushedTitles).toContain('Chrono Trigger HD')
+    })
+
+    expect(pushedTitles).not.toContain('ct raw dump v1')
+    expect(gameInfoCalls).toHaveLength(0)
+
+    wrapper.unmount()
+  })
 })

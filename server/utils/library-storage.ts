@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createError, type H3Event } from 'h3'
 import { SUPPORTED_SYSTEM_ID_SET } from '../../shared/utils/systems'
+import { isLocalCoverUrl, MAX_COVER_DATA_URL_LENGTH, materializeCoverUrl } from './cover-storage'
+import { lookupCatalogEntry, upsertCatalogEntries } from './game-catalog'
 import {
   listAllCloudSaves,
   resolveSavesRoot,
@@ -12,11 +14,32 @@ import {
 
 const LIBRARY_FILE_NAME = 'library-history.json'
 const MAX_LIBRARY_ENTRIES = 500
-const MAX_COVER_URL_LENGTH = 65_536
+const MAX_EXTERNAL_COVER_URL_LENGTH = 2048
 const GAME_HASH_PATTERN = /^[a-f0-9]{16,64}$/
 const ALLOWED_SYSTEM_IDS = SUPPORTED_SYSTEM_ID_SET
 const ALLOWED_DOS_CYCLES = new Set(['auto', 'fixed 8000', 'fixed 15000', 'fixed 25000', 'max'])
 const ALLOWED_DOS_MOUSE_MODES = new Set(['direct', 'trackpad'])
+
+const libraryFileLocks = new Map<string, Promise<void>>()
+
+const withLibraryLock = async <T>(filePath: string, fn: () => Promise<T>): Promise<T> => {
+  const previous = libraryFileLocks.get(filePath) ?? Promise.resolve()
+  let release!: () => void
+  const current = new Promise<void>((resolveLock) => {
+    release = resolveLock
+  })
+  const chained = previous.then(() => current)
+  libraryFileLocks.set(filePath, chained)
+  await previous
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (libraryFileLocks.get(filePath) === chained) {
+      libraryFileLocks.delete(filePath)
+    }
+  }
+}
 
 export interface CloudDosShortcut {
   id: string
@@ -38,6 +61,7 @@ export interface CloudLibraryEntry {
   fallbackCoverUrl?: string
   releaseYear?: number
   genres?: string[]
+  metadataValidated?: boolean
   favorite: boolean
   addedAt: string
   lastPlayedAt: string | null
@@ -77,12 +101,15 @@ const sanitizeMultilineText = (value: unknown, maxLength: number): string | unde
 const sanitizeCoverUrl = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
-  if (!trimmed || trimmed.length > MAX_COVER_URL_LENGTH) return undefined
+  if (!trimmed) return undefined
+  if (isLocalCoverUrl(trimmed)) return trimmed
   if (
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('data:image/')
+    trimmed.length <= MAX_EXTERNAL_COVER_URL_LENGTH &&
+    (trimmed.startsWith('https://') || trimmed.startsWith('http://'))
   ) {
+    return trimmed
+  }
+  if (trimmed.length <= MAX_COVER_DATA_URL_LENGTH && trimmed.startsWith('data:image/')) {
     return trimmed
   }
   return undefined
@@ -191,6 +218,8 @@ export const sanitizeLibraryEntry = (input: unknown): CloudLibraryEntry | null =
     fallbackCoverUrl: sanitizeCoverUrl(raw.fallbackCoverUrl),
     releaseYear,
     genres: genres && genres.length > 0 ? genres : undefined,
+    metadataValidated:
+      typeof raw.metadataValidated === 'boolean' ? raw.metadataValidated : undefined,
     favorite: Boolean(raw.favorite),
     addedAt: sanitizeIsoDate(raw.addedAt, now),
     lastPlayedAt:
@@ -263,6 +292,13 @@ const mergeEntry = (
   const primary = incomingTime >= existingTime ? incoming : existing
   const secondary = incomingTime >= existingTime ? existing : incoming
 
+  // Never let an unvalidated raw import overwrite already-validated metadata (title/cover/desc)
+  const existingIsValidated = Boolean(
+    existing.metadataValidated || existing.coverUrl || existing.description,
+  )
+  const incomingIsUnvalidated = incoming.metadataValidated === false
+  const preserveExistingMetadata = existingIsValidated && incomingIsUnvalidated
+
   const latestLastPlayed =
     primary.lastPlayedAt && secondary.lastPlayedAt
       ? primary.lastPlayedAt.localeCompare(secondary.lastPlayedAt) >= 0
@@ -278,15 +314,23 @@ const mergeEntry = (
   }
   const linkedHashes = mergedAliases.size > 0 ? Array.from(mergedAliases).slice(0, 16) : undefined
 
+  const metaPrimary = preserveExistingMetadata ? existing : primary
+  const metaSecondary = preserveExistingMetadata ? incoming : secondary
+
   return {
     ...secondary,
     ...primary,
+    title: metaPrimary.title,
     linkedHashes,
-    description: primary.description ?? secondary.description,
-    coverUrl: primary.coverUrl ?? secondary.coverUrl,
-    fallbackCoverUrl: primary.fallbackCoverUrl ?? secondary.fallbackCoverUrl,
-    releaseYear: primary.releaseYear ?? secondary.releaseYear,
-    genres: primary.genres ?? secondary.genres,
+    description: metaPrimary.description ?? metaSecondary.description,
+    coverUrl: metaPrimary.coverUrl ?? metaSecondary.coverUrl,
+    fallbackCoverUrl: metaPrimary.fallbackCoverUrl ?? metaSecondary.fallbackCoverUrl,
+    releaseYear: metaPrimary.releaseYear ?? metaSecondary.releaseYear,
+    genres: metaPrimary.genres ?? metaSecondary.genres,
+    metadataValidated:
+      existing.metadataValidated || incoming.metadataValidated
+        ? true
+        : (primary.metadataValidated ?? secondary.metadataValidated),
     lastPlayedAt: latestLastPlayed,
     playTimeSeconds: Math.max(existing.playTimeSeconds, incoming.playTimeSeconds),
     addedAt:
@@ -359,20 +403,40 @@ export const listCloudLibrary = async (event: H3Event): Promise<CloudLibraryEntr
   // Also expose games that have cloud saves even if library-history.json hasn't recorded them yet
   for (const [gameHash, saveInfo] of savesByGame.entries()) {
     if (merged.has(gameHash)) continue
+    const rawCatalogHit = await lookupCatalogEntry(event, gameHash).catch(() => null)
+    const catalogHit = rawCatalogHit?.gameHash === gameHash ? rawCatalogHit : null
     const systemId =
-      saveInfo.systemId && ALLOWED_SYSTEM_IDS.has(saveInfo.systemId) ? saveInfo.systemId : 'snes'
-    const title = sanitizeText(saveInfo.gameTitle, 140) ?? `Jeu (${gameHash.slice(0, 8)})`
+      catalogHit?.systemId && ALLOWED_SYSTEM_IDS.has(catalogHit.systemId)
+        ? catalogHit.systemId
+        : saveInfo.systemId && ALLOWED_SYSTEM_IDS.has(saveInfo.systemId)
+          ? saveInfo.systemId
+          : 'snes'
+    const title =
+      catalogHit?.title ?? sanitizeText(saveInfo.gameTitle, 140) ?? `Jeu (${gameHash.slice(0, 8)})`
     merged.set(gameHash, {
       gameHash,
+      linkedHashes: catalogHit?.linkedHashes,
       title,
       systemId,
       fileName: `${title}.${systemId === 'dos' ? 'zip' : systemId}`,
       sizeBytes: 0,
+      description: catalogHit?.description,
+      coverUrl: catalogHit?.coverUrl,
+      fallbackCoverUrl: catalogHit?.fallbackCoverUrl,
+      releaseYear: catalogHit?.releaseYear,
+      genres: catalogHit?.genres,
+      metadataValidated: catalogHit ? true : undefined,
       favorite: false,
       addedAt: saveInfo.latestUpdatedAt,
       lastPlayedAt: saveInfo.latestUpdatedAt,
       playTimeSeconds: 0,
-      updatedAt: saveInfo.latestUpdatedAt,
+      updatedAt: catalogHit?.updatedAt ?? saveInfo.latestUpdatedAt,
+      dosExecutable: catalogHit?.dosExecutable,
+      dosAutoexec: catalogHit?.dosAutoexec,
+      dosMountCdrom: catalogHit?.dosMountCdrom,
+      dosCycles: catalogHit?.dosCycles,
+      dosMouseMode: catalogHit?.dosMouseMode,
+      dosShortcuts: catalogHit?.dosShortcuts,
       cloudSaveSlots: saveInfo.slots,
       cloudSaveUpdatedAt: saveInfo.latestUpdatedAt,
     })
@@ -398,22 +462,71 @@ export const upsertCloudLibraryEntries = async (
     })
   }
 
-  const stored = await readStoredLibrary(event)
+  const sanitizedEntries = rawEntries
+    .map((raw) => sanitizeLibraryEntry(raw))
+    .filter((clean): clean is CloudLibraryEntry => Boolean(clean))
 
-  for (const raw of rawEntries) {
-    const clean = sanitizeLibraryEntry(raw)
-    if (!clean) continue
-    stored.entries[clean.gameHash] = mergeEntry(stored.entries[clean.gameHash], clean)
-  }
+  // Materialize remote/uploaded covers to local persistent storage before taking the JSON write lock
+  const materializedEntries = await Promise.all(
+    sanitizedEntries.map(async (clean) => {
+      const localCoverUrl = await materializeCoverUrl(event, clean.coverUrl)
+      const localFallbackCoverUrl = localCoverUrl
+        ? clean.fallbackCoverUrl
+        : await materializeCoverUrl(event, clean.fallbackCoverUrl)
+      return {
+        ...clean,
+        coverUrl: localCoverUrl,
+        fallbackCoverUrl: localFallbackCoverUrl,
+      }
+    }),
+  )
 
-  // Enforce overall cap by keeping the most recently updated/played entries
-  const allClean = sortEntries(Object.values(stored.entries)).slice(0, MAX_LIBRARY_ENTRIES)
-  const bounded: Record<string, CloudLibraryEntry> = {}
-  for (const entry of allClean) {
-    bounded[entry.gameHash] = entry
-  }
+  const filePath = resolveLibraryFilePath(event)
+  const mergedForCatalog: CloudLibraryEntry[] = []
 
-  await writeStoredLibrary(event, { version: 1, entries: bounded })
+  await withLibraryLock(filePath, async () => {
+    const stored = await readStoredLibrary(event)
+
+    for (const incoming of materializedEntries) {
+      let baseEntry = incoming
+      if (!stored.entries[incoming.gameHash] && incoming.metadataValidated === false) {
+        const catalogHit = await lookupCatalogEntry(event, incoming.gameHash).catch(() => null)
+        if (catalogHit) {
+          baseEntry = {
+            ...incoming,
+            title: catalogHit.title,
+            description: incoming.description ?? catalogHit.description,
+            coverUrl: incoming.coverUrl ?? catalogHit.coverUrl,
+            fallbackCoverUrl: incoming.fallbackCoverUrl ?? catalogHit.fallbackCoverUrl,
+            releaseYear: incoming.releaseYear ?? catalogHit.releaseYear,
+            genres: incoming.genres ?? catalogHit.genres,
+            metadataValidated: true,
+            dosExecutable: incoming.dosExecutable ?? catalogHit.dosExecutable,
+            dosAutoexec: incoming.dosAutoexec ?? catalogHit.dosAutoexec,
+            dosMountCdrom: incoming.dosMountCdrom ?? catalogHit.dosMountCdrom,
+            dosCycles: incoming.dosCycles ?? catalogHit.dosCycles,
+            dosMouseMode: incoming.dosMouseMode ?? catalogHit.dosMouseMode,
+            dosShortcuts: incoming.dosShortcuts ?? catalogHit.dosShortcuts,
+          }
+        }
+      }
+
+      const merged = mergeEntry(stored.entries[incoming.gameHash], baseEntry)
+      stored.entries[incoming.gameHash] = merged
+      mergedForCatalog.push(merged)
+    }
+
+    // Enforce overall cap by keeping the most recently updated/played entries
+    const allClean = sortEntries(Object.values(stored.entries)).slice(0, MAX_LIBRARY_ENTRIES)
+    const bounded: Record<string, CloudLibraryEntry> = {}
+    for (const entry of allClean) {
+      bounded[entry.gameHash] = entry
+    }
+
+    await writeStoredLibrary(event, { version: 1, entries: bounded })
+  })
+
+  await upsertCatalogEntries(event, mergedForCatalog)
   return listCloudLibrary(event)
 }
 
@@ -429,12 +542,15 @@ export const deleteCloudLibraryEntry = async (
     })
   }
 
-  const stored = await readStoredLibrary(event)
-  if (!stored.entries[cleanHash]) {
-    return false
-  }
+  const filePath = resolveLibraryFilePath(event)
+  return withLibraryLock(filePath, async () => {
+    const stored = await readStoredLibrary(event)
+    if (!stored.entries[cleanHash]) {
+      return false
+    }
 
-  delete stored.entries[cleanHash]
-  await writeStoredLibrary(event, stored)
-  return true
+    delete stored.entries[cleanHash]
+    await writeStoredLibrary(event, stored)
+    return true
+  })
 }
