@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.6.0] - 2027-01-02
+
+### Added
+
+- **Poster Gallery Hub Redesign (`index.vue`, `LibraryGameCard.vue`, `ConsoleShelf.vue`, `HubSettingsDialog.vue`)**:
+  - Replaced the cluttered CRT TV cabinet (`RetroTvStage.vue`, `crt.css`, global scanline overlay) and 18-card console shelf with a focused dark-neon poster gallery (`3:4` boxart grid, 2 columns on mobile → 5 on desktop, 1-click launch, in-card `⋯` action menu for favorite/edit/delete, compact "Reprendre" bar, active-only console filter pills, global drag-and-drop overlay, and an inline system picker for ambiguous `.zip` archives such as Arcade FBNeo)
+  - Consolidated Cloud Sync, all-system BIOS management (local OPFS + private server BIOS), Local Storage metrics, and Help/FAQ into a single accessible `<dialog>` settings panel (`⚙`)
+- **IGDB v4 HD Covers, Persistent Disk Cache & 5-Result Metadata Picker (`server/utils/game-info.ts`, `server/api/game-info.get.ts`, `EditGameDialog.vue`, `useLibrary.ts`)**:
+  - Added optional Twitch OAuth + IGDB v4 integration (`NUXT_IGDB_CLIENT_ID`, `NUXT_IGDB_CLIENT_SECRET`) with verified platform IDs across all 17 systems, HD `t_cover_big` covers, release year, and genres, backed by an atomic persistent disk cache (`.cache/game-info-v2.json`) and automatic keyless fallback to Libretro `Named_Boxarts` + Wikipedia FR/EN
+  - Added `mode=search&limit=5` support and a visual **`🔍 Identifier`** candidate picker in `EditGameDialog.vue` so misidentified games can be fixed with one click
+- **Cross-Device Save Identity (`app/utils/game-identity.ts`, `useLibrary.ts`, `server/utils/library-storage.ts`, `useDosEmulator.ts`, `play/[id].vue`)**:
+  - Decoupled local binary ROM hashes (`gameHash`) from logical save keys (`saveKey` + cloud `linkedHashes`), allowing different archive revisions (e.g., PC `.jsdos` vs mobile `.zip`) to share the exact same cloud saves with zero server folder migration
+  - Supported seamless linking on cloud-tile relink, automatic alias matching on re-import, 1-click title suggestion banners on import, and manual linking/unlinking inside `EditGameDialog.vue`
+- **Unified Consoles / Amiga / MS-DOS Autosave Continuity (`app/utils/save-store.ts`, `play/[id].vue`, `SaveSlotsDrawer.vue`)**:
+  - Added SHA-256-deduplicated automatic capture of the console/Amiga `autosave` slot (every 2 minutes, on `visibilitychange` / `pagehide`, and on exit) alongside deduplicated SRAM persistence
+  - Auto-pulls newer cloud `autosave` slots on launch and restores them safely with an automatic fallback to SRAM if a core upgrade invalidates an older state (while protecting strictly newer SRAM saves from being masked by older states)
+
 ## [v1.5.1] - 2027-01-01
 
 ### Fixed

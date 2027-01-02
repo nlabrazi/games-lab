@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getSystemDefinition } from '~/data/systems'
 import type { LibraryGame } from '~/types/emulator'
 import { buildLibretroBoxartCandidates, getMonogram } from '~/utils/cover-art'
-import { formatBytes } from '~/utils/game-hash'
 
 const props = defineProps<{
   game: LibraryGame
@@ -16,12 +15,19 @@ const emit = defineEmits<{
   requestRom: [game: LibraryGame]
 }>()
 
-const system = computed(() => getSystemDefinition(props.game.systemId))
-const isCloudOnly = computed(() => props.game.romAvailable === false)
-const cloudSaveCount = computed(() => props.game.cloudSaveSlots?.length ?? 0)
+const cardRef = ref<HTMLElement | null>(null)
+const menuBtnRef = ref<HTMLButtonElement | null>(null)
+const menuRef = ref<HTMLElement | null>(null)
+
+const menuOpen = ref(false)
 const confirmingDelete = ref(false)
 const candidateIndex = ref(0)
 const imageLoaded = ref(false)
+
+const system = computed(() => getSystemDefinition(props.game.systemId))
+const isCloudOnly = computed(() => props.game.romAvailable === false)
+const cloudSaveCount = computed(() => props.game.cloudSaveSlots?.length ?? 0)
+const monogram = computed(() => getMonogram(props.game.title))
 
 const coverCandidates = computed<string[]>(() => {
   const list: string[] = []
@@ -56,74 +62,143 @@ const handleCoverError = () => {
   candidateIndex.value += 1
 }
 
-const summaryText = computed(() => props.game.description?.trim() ?? '')
-
-const monogram = computed(() => getMonogram(props.game.title))
-
-const formattedLastPlayed = computed(() => {
-  if (!props.game.lastPlayedAt) return 'Jamais lancé'
-  try {
-    return new Intl.DateTimeFormat('fr-FR', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(props.game.lastPlayedAt))
-  } catch {
-    return props.game.lastPlayedAt
+const closeMenu = (restoreFocus = false) => {
+  menuOpen.value = false
+  confirmingDelete.value = false
+  if (restoreFocus) {
+    menuBtnRef.value?.focus()
   }
-})
+}
+
+const toggleMenu = async () => {
+  if (menuOpen.value) {
+    closeMenu()
+    return
+  }
+  menuOpen.value = true
+  confirmingDelete.value = false
+  await nextTick()
+  const firstItem = menuRef.value?.querySelector<HTMLButtonElement>('button')
+  firstItem?.focus()
+}
+
+const handleMenuKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeMenu(true)
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const items = Array.from(menuRef.value?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+  if (items.length === 0) return
+  event.preventDefault()
+  const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+  let nextIndex = 0
+  if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = items.length - 1
+  else if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length
+  else if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length
+  items[nextIndex]?.focus()
+}
+
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!menuOpen.value || !cardRef.value) return
+  if (event.target instanceof Node && !cardRef.value.contains(event.target)) {
+    closeMenu()
+  }
+}
+
+const handleFavoriteClick = () => {
+  emit('toggleFavorite', props.game.gameHash)
+  closeMenu()
+}
+
+const handleEditClick = () => {
+  emit('edit', props.game)
+  closeMenu()
+}
 
 const confirmRemove = (deleteSaves: boolean, removeFromCloud = false) => {
   emit('remove', props.game.gameHash, deleteSaves, removeFromCloud)
-  confirmingDelete.value = false
+  closeMenu()
 }
+
+onMounted(() => {
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+})
 </script>
 
 <template>
   <article
-    class="game-tile retro-surface group relative flex flex-col overflow-hidden rounded-2xl transition-all hover:-translate-y-0.5 hover:shadow-xl"
-    :class="
-      isCloudOnly
-        ? 'border-dashed border-sky-400/45 hover:border-sky-300/80'
-        : 'hover:border-neon-cyan/60 hover:shadow-neon-cyan/10'
-    "
+    ref="cardRef"
+    class="poster-card group relative flex flex-col"
+    :style="{ '--card-accent': system.accentColor }"
   >
-    <!-- Cover / Boxart media area -->
+    <!-- Poster media frame (purely visual so hover effects never trap interactive controls) -->
     <div
-      class="cover-stage relative aspect-[16/10] w-full overflow-hidden border-b border-slate-700/60"
-      :style="{
-        background: `radial-gradient(circle at 30% 20%, ${system.accentColor}30, rgba(9, 13, 26, 0.96) 72%)`,
-      }"
+      class="poster-frame relative aspect-[3/4] w-full overflow-hidden rounded-xl border transition-all duration-200"
+      :class="
+        isCloudOnly
+          ? 'border-dashed border-sky-400/45 bg-dark-surface/75 group-hover:border-sky-300/80'
+          : 'border-white/10 bg-dark-surface group-hover:-translate-y-0.5'
+      "
     >
-      <!-- Generated retro cartridge fallback -->
+      <!-- Ambient backdrop gradient -->
+      <div
+        class="pointer-events-none absolute inset-0"
+        :style="{
+          background: `radial-gradient(circle at 30% 18%, ${system.accentColor}2e, #0a1020 74%)`,
+        }"
+        aria-hidden="true"
+      />
+
+      <!-- Soft blurred cover halo so square/landscape covers sit naturally in 3:4 -->
+      <img
+        v-if="activeCoverSrc && imageLoaded"
+        :src="activeCoverSrc"
+        alt=""
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
+      />
+
+      <!-- Minimal fallback cartridge monogram + hardware glyph -->
       <div
         v-show="!imageLoaded || !activeCoverSrc"
-        class="cover-fallback flex h-full w-full flex-col items-center justify-center p-4 text-center"
+        class="poster-fallback pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
         aria-hidden="true"
       >
+        <ConsoleIcon
+          :system-id="props.game.systemId"
+          :accent-color="system.accentColor"
+          class="h-10 w-14 opacity-80"
+        />
         <span
-          class="font-pixel text-2xl tracking-wider opacity-90 sm:text-3xl"
+          class="font-pixel text-base tracking-wider opacity-90 sm:text-lg"
           :style="{
             color: system.accentColor,
-            textShadow: `0 0 18px ${system.accentColor}66`,
+            textShadow: `0 0 18px ${system.accentColor}55`,
           }"
         >
           {{ monogram }}
         </span>
-        <span class="mt-2 font-mono text-xs uppercase tracking-widest text-slate-400">
+        <span class="font-mono text-[10px] uppercase tracking-widest text-slate-400">
           {{ system.name }}
         </span>
       </div>
 
-      <!-- Real cover image (custom upload/URL or auto Libretro Named_Boxarts) -->
+      <!-- Crisp foreground boxart -->
       <img
         v-if="activeCoverSrc"
         :src="activeCoverSrc"
         :alt="`Jaquette de ${props.game.title}`"
         loading="lazy"
         decoding="async"
-        class="absolute inset-0 h-full w-full object-contain p-2 transition-opacity duration-200"
+        class="pointer-events-none relative z-10 h-full w-full rounded-lg object-contain p-1.5 drop-shadow-[0_10px_18px_rgba(0,0,0,0.65)] transition-opacity duration-200"
         :class="[
           imageLoaded ? 'opacity-100' : 'opacity-0',
           isCloudOnly ? 'brightness-90 saturate-75' : '',
@@ -132,108 +207,102 @@ const confirmRemove = (deleteSaves: boolean, removeFromCloud = false) => {
         @error="handleCoverError"
       />
 
-      <!-- Top-left system + cloud status badges -->
-      <div class="pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
-        <span
-          class="inline-flex items-center rounded-md border px-2 py-1 font-pixel text-[10px] leading-none backdrop-blur-md"
-          :style="{
-            borderColor: `${system.accentColor}99`,
-            backgroundColor: 'rgba(9, 13, 26, 0.84)',
-            color: system.accentColor,
-          }"
-        >
-          {{ system.shortName }}
-        </span>
+      <!-- Top-left: compact console badge -->
+      <span
+        class="pointer-events-none absolute top-2 left-2 z-20 inline-flex items-center rounded-md border px-1.5 py-0.5 font-pixel text-[9px] leading-none backdrop-blur-md"
+        :style="{
+          borderColor: `${system.accentColor}88`,
+          backgroundColor: 'rgba(8, 12, 23, 0.82)',
+          color: system.accentColor,
+        }"
+      >
+        {{ system.shortName }}
+      </span>
 
+      <!-- Bottom-left: cloud-only or cloud saves micro-badge -->
+      <div
+        v-if="isCloudOnly || cloudSaveCount > 0"
+        class="pointer-events-none absolute bottom-2 left-2 z-20"
+      >
         <span
           v-if="isCloudOnly"
-          class="inline-flex items-center gap-1 rounded-md border border-sky-400/60 bg-dark/85 px-2 py-1 text-[11px] font-medium leading-none text-sky-200 backdrop-blur-md"
+          class="inline-flex items-center gap-1 rounded-md border border-sky-400/60 bg-dark/88 px-2 py-0.5 text-[10px] font-medium text-sky-200 backdrop-blur-md"
         >
           ☁ ROM à charger
         </span>
         <span
-          v-else-if="cloudSaveCount > 0"
-          class="inline-flex items-center gap-1 rounded-md border border-emerald-400/50 bg-dark/85 px-2 py-1 text-[11px] font-medium leading-none text-emerald-200 backdrop-blur-md"
+          v-else
+          class="inline-flex items-center gap-1 rounded-md border border-emerald-400/45 bg-dark/85 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200 backdrop-blur-md"
           :title="`${cloudSaveCount} sauvegarde(s) synchronisée(s) sur le cloud`"
         >
-          ☁ {{ cloudSaveCount }} save{{ cloudSaveCount > 1 ? 's' : '' }}
+          ☁ {{ cloudSaveCount }}
         </span>
       </div>
+    </div>
 
-      <!-- Top-right favorite toggle -->
+    <!-- Clean single title below the poster (full-card stretched hit target at z-10) -->
+    <h3 class="mt-2 px-0.5 text-sm font-semibold leading-snug text-slate-100">
       <button
+        v-if="isCloudOnly"
         type="button"
-        class="tile-action absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-full border border-slate-700/80 bg-dark/80 text-base leading-none backdrop-blur-md transition-colors hover:border-neon-magenta/60"
-        :class="props.game.favorite ? 'text-neon-magenta' : 'text-slate-400 hover:text-white'"
-        :aria-label="props.game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
-        :aria-pressed="props.game.favorite"
-        @click.stop="emit('toggleFavorite', props.game.gameHash)"
+        class="card-link line-clamp-2 min-h-0 w-full text-left text-slate-100 transition-colors group-hover:text-sky-300"
+        @click="emit('requestRom', props.game)"
       >
-        {{ props.game.favorite ? '★' : '☆' }}
+        {{ props.game.title }}
+      </button>
+      <NuxtLink
+        v-else
+        :to="`/play/${props.game.gameHash}`"
+        class="card-link line-clamp-2 min-h-0 text-slate-100 no-underline transition-colors group-hover:text-neon-cyan"
+      >
+        {{ props.game.title }}
+      </NuxtLink>
+    </h3>
+
+    <!-- Top-right interactive controls (direct child of article, strictly above .card-link::after) -->
+    <div class="tile-action absolute top-2 right-2 z-20 flex items-center gap-1">
+      <span
+        v-if="props.game.favorite"
+        class="pointer-events-none flex h-7 w-7 items-center justify-center rounded-full bg-dark/80 text-xs text-neon-magenta backdrop-blur-md"
+        title="Favori"
+        aria-label="Dans tes favoris"
+      >
+        ★
+      </span>
+
+      <button
+        ref="menuBtnRef"
+        type="button"
+        class="flex h-8 w-8 min-h-0 items-center justify-center rounded-full border border-white/15 bg-dark/80 text-sm text-slate-200 backdrop-blur-md transition-colors hover:border-neon-cyan/70 hover:text-white"
+        :aria-expanded="menuOpen"
+        aria-haspopup="menu"
+        :aria-label="`Options pour ${props.game.title}`"
+        @click.stop="toggleMenu"
+      >
+        ⋯
       </button>
     </div>
 
-    <!-- Tile body -->
-    <div class="flex flex-1 flex-col p-4">
-      <h3 class="text-base font-semibold leading-snug text-white">
-        <button
-          v-if="isCloudOnly"
-          type="button"
-          class="card-link text-left text-white group-hover:text-sky-300"
-          @click="emit('requestRom', props.game)"
-        >
-          {{ props.game.title }}
-        </button>
-        <NuxtLink
-          v-else
-          :to="`/play/${props.game.gameHash}`"
-          class="card-link text-white no-underline group-hover:text-neon-cyan"
-        >
-          {{ props.game.title }}
-        </NuxtLink>
-      </h3>
-
-      <p
-        v-if="summaryText"
-        class="mt-1.5 line-clamp-3 flex-1 text-sm leading-relaxed text-slate-300"
-      >
-        {{ summaryText }}
-      </p>
-      <p
-        v-else-if="isCloudOnly"
-        class="mt-1.5 flex-1 text-xs leading-relaxed text-sky-200/80"
-      >
-        Présent dans ton historique cloud{{ cloudSaveCount > 0 ? ` (${cloudSaveCount} save${cloudSaveCount > 1 ? 's' : ''})` : '' }}. Sélectionne le fichier local pour jouer.
-      </p>
-      <div v-else class="flex-1" />
-
-      <p class="mt-3 font-mono text-xs text-slate-400">
-        <template v-if="props.game.sizeBytes > 0">
-          {{ formatBytes(props.game.sizeBytes) }} ·
-        </template>
-        {{ formattedLastPlayed }}
-      </p>
-
-      <!-- Two-step delete confirmation -->
-      <div
-        v-if="confirmingDelete"
-        class="tile-action mt-3 space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3"
-      >
-        <p class="text-xs font-medium text-rose-200">
-          {{ isCloudOnly ? "Retirer ce jeu de ton historique cloud ?" : "Retirer ce jeu de l'appareil ?" }}
+    <!-- Contextual action menu (direct child of article at z-30, never clipped or covered) -->
+    <div
+      v-if="menuOpen"
+      ref="menuRef"
+      role="menu"
+      :aria-label="`Actions pour ${props.game.title}`"
+      class="tile-action absolute inset-x-2 top-11 z-30 rounded-xl border border-slate-600/80 bg-[#0b1122]/95 p-1.5 shadow-2xl backdrop-blur-md"
+      @click.stop
+      @keydown="handleMenuKeydown"
+    >
+      <div v-if="confirmingDelete" class="space-y-1.5 p-1.5">
+        <p class="text-[11px] font-medium text-rose-200">
+          {{ isCloudOnly ? 'Retirer de l’historique ?' : 'Supprimer ce jeu ?' }}
         </p>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            class="retro-btn-secondary px-2.5 py-1 text-xs"
-            @click="confirmingDelete = false"
-          >
-            Annuler
-          </button>
+        <div class="flex flex-col gap-1">
           <template v-if="isCloudOnly">
             <button
               type="button"
-              class="retro-btn-secondary border-rose-500 bg-rose-500/20 px-2.5 py-1 text-xs text-rose-100"
+              role="menuitem"
+              class="menu-item text-rose-200 hover:bg-rose-500/20"
               @click="confirmRemove(false, true)"
             >
               Retirer l'historique
@@ -242,88 +311,104 @@ const confirmRemove = (deleteSaves: boolean, removeFromCloud = false) => {
           <template v-else>
             <button
               type="button"
-              class="retro-btn-secondary border-rose-400/50 px-2.5 py-1 text-xs text-rose-200"
+              role="menuitem"
+              class="menu-item text-rose-200 hover:bg-rose-500/20"
               @click="confirmRemove(false, false)"
             >
               ROM seule
             </button>
             <button
               type="button"
-              class="retro-btn-secondary border-rose-500 bg-rose-500/20 px-2.5 py-1 text-xs text-rose-100"
+              role="menuitem"
+              class="menu-item font-semibold text-rose-100 hover:bg-rose-500/30"
               @click="confirmRemove(true, false)"
             >
               ROM + saves
             </button>
           </template>
+          <button
+            type="button"
+            role="menuitem"
+            class="menu-item text-slate-300"
+            @click="confirmingDelete = false"
+          >
+            Annuler
+          </button>
         </div>
       </div>
 
-      <!-- Footer actions -->
-      <footer v-else class="mt-3 flex items-center gap-2 border-t border-slate-700/50 pt-3">
-        <span
-          class="pointer-events-none inline-flex flex-1 items-center gap-1.5 text-sm font-semibold"
-          :class="isCloudOnly ? 'text-sky-300' : 'text-neon-cyan'"
-          aria-hidden="true"
-        >
-          {{ isCloudOnly ? '📂 Charger la ROM' : '▶ Jouer' }}
-        </span>
+      <div v-else class="flex flex-col gap-0.5">
+        <button type="button" role="menuitem" class="menu-item" @click="handleFavoriteClick">
+          <span aria-hidden="true">{{ props.game.favorite ? '★' : '☆' }}</span>
+          <span>{{ props.game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris' }}</span>
+        </button>
+
+        <button type="button" role="menuitem" class="menu-item" @click="handleEditClick">
+          <span aria-hidden="true">✎</span>
+          <span>Fiche &amp; jaquette</span>
+        </button>
+
+        <hr aria-hidden="true" class="my-0.5 border-slate-700/70" />
 
         <button
           type="button"
-          class="tile-action retro-btn-secondary px-2.5 py-1 text-xs"
-          title="Modifier la fiche et la jaquette"
-          aria-label="Modifier la fiche du jeu"
-          @click.stop="emit('edit', props.game)"
+          role="menuitem"
+          class="menu-item text-rose-300 hover:bg-rose-500/15"
+          @click="confirmingDelete = true"
         >
-          ✎ Fiche
+          <span aria-hidden="true">🗑</span>
+          <span>{{ isCloudOnly ? 'Retirer du cloud' : 'Supprimer' }}</span>
         </button>
-
-        <button
-          type="button"
-          class="tile-action retro-btn-secondary px-2.5 py-1 text-xs text-rose-300 hover:border-rose-400"
-          :title="isCloudOnly ? 'Retirer de l’historique cloud' : 'Supprimer de l’appareil'"
-          :aria-label="
-            isCloudOnly ? 'Retirer le jeu de l’historique cloud' : 'Supprimer le jeu de l\'appareil'
-          "
-          @click.stop="confirmingDelete = true"
-        >
-          🗑
-        </button>
-      </footer>
+      </div>
     </div>
   </article>
 </template>
 
 <style scoped>
-.game-tile:has(.card-link) {
-  position: relative;
+.poster-card:hover .poster-frame {
+  border-color: color-mix(in oklab, var(--card-accent) 65%, transparent);
+  box-shadow: 0 14px 28px -12px color-mix(in oklab, var(--card-accent) 45%, transparent);
 }
 
-.game-tile .card-link::after {
+.poster-card .card-link::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 10;
 }
 
-.game-tile .card-link:focus-visible {
+.poster-card .card-link:focus-visible {
   outline: none;
 }
 
-.game-tile:has(.card-link:focus-visible) {
+.poster-card:has(.card-link:focus-visible) .poster-frame {
   outline: 2px solid var(--accent-cyan);
   outline-offset: 2px;
 }
 
-.tile-action {
-  position: relative;
-  z-index: 2;
+.poster-fallback {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
-.cover-fallback {
-  background-image:
-    linear-gradient(rgba(0, 255, 245, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 255, 245, 0.06) 1px, transparent 1px);
-  background-size: 20px 20px;
+.menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.25rem;
+  border-radius: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  font-size: 0.75rem;
+  color: #e2e8f0;
+  transition: background-color 120ms ease;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 </style>

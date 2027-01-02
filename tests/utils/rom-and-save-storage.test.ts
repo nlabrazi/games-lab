@@ -21,6 +21,8 @@ import {
   reconcileGameSaves,
   saveLocalSlot,
   shouldAutoPullCloudSlot,
+  shouldAutoRestoreAutosave,
+  shouldPersistSlotUpdate,
 } from '../../app/utils/save-store'
 
 const clearIndexedDb = () =>
@@ -306,6 +308,38 @@ describe('rom-storage & save-store', () => {
           syncedAt: '2026-12-28T21:00:00.000Z',
         },
         cloudMeta,
+      ),
+    ).toBe(false)
+  })
+
+  it('deduplicates autosave/SRAM writes and protects newer SRAM from older autosave restores', () => {
+    expect(shouldPersistSlotUpdate(null, 'sha-1')).toBe(true)
+    expect(shouldPersistSlotUpdate({ sha256: 'sha-1' }, 'sha-1')).toBe(false)
+    expect(shouldPersistSlotUpdate({ sha256: 'sha-1' }, 'sha-2')).toBe(true)
+    expect(shouldPersistSlotUpdate(null, '')).toBe(false)
+
+    const stateBytes = new Uint8Array([1, 2, 3])
+    expect(
+      shouldAutoRestoreAutosave({ data: stateBytes, updatedAt: '2027-01-02T01:00:00.000Z' }, null),
+    ).toBe(true)
+    expect(
+      shouldAutoRestoreAutosave(
+        { data: new Uint8Array(0), updatedAt: '2027-01-02T01:00:00.000Z' },
+        null,
+      ),
+    ).toBe(false)
+    // Same timestamp or within 5s window -> restore autosave
+    expect(
+      shouldAutoRestoreAutosave(
+        { data: stateBytes, updatedAt: '2027-01-02T01:00:00.000Z' },
+        { updatedAt: '2027-01-02T01:00:03.000Z' },
+      ),
+    ).toBe(true)
+    // Strictly newer SRAM (> 5s newer than autosave) -> keep newer SRAM instead of restoring older state
+    expect(
+      shouldAutoRestoreAutosave(
+        { data: stateBytes, updatedAt: '2027-01-02T01:00:00.000Z' },
+        { updatedAt: '2027-01-02T01:05:00.000Z' },
       ),
     ).toBe(false)
   })

@@ -1,32 +1,27 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import type { HubSettingsTab } from '~/components/HubSettingsDialog.vue'
 import { useCloudAuth } from '~/composables/useCloudAuth'
 import { useLibrary } from '~/composables/useLibrary'
 import {
-  CHANNEL_IDS,
-  getChannelTheme,
+  ACCEPT_ROM_FILES,
   getSystemAcceptFilter,
   getSystemDefinition,
+  SYSTEMS,
 } from '~/data/systems'
 import type {
   ChannelId,
+  CloudLinkSuggestion,
   DosCyclesPreset,
   LibraryGame,
-  LocalBiosRecord,
   SystemId,
 } from '~/types/emulator'
-import {
-  deleteBiosFile,
-  importBiosFile,
-  listBiosForSystem,
-  listServerBiosForSystem,
-  type ServerBiosSummary,
-} from '~/utils/bios-storage'
-import { formatBytes } from '~/utils/game-hash'
+import { buildLibretroBoxartCandidates } from '~/utils/cover-art'
 
 const {
   games,
   localGames,
+  cloudHistory,
   isLoading,
   isImporting,
   isSyncingHistory,
@@ -35,6 +30,9 @@ const {
   syncCloudLibrary,
   importFiles,
   relinkCloudGame,
+  linkGameToCloudEntry,
+  unlinkGameFromCloudEntry,
+  confirmKeepSeparate,
   toggleFavorite,
   updateGameDetails,
   removeGame,
@@ -45,91 +43,31 @@ const { configured, authenticated, refreshSession } = useCloudAuth()
 const selectedChannel = ref<ChannelId>('all')
 const onlyFavorites = ref(false)
 const searchQuery = ref('')
-const cloudDialogOpen = ref(false)
-const helpDialogOpen = ref(false)
+const settingsDialogOpen = ref(false)
+const settingsTab = ref<HubSettingsTab>('cloud')
 const editingGame = ref<LibraryGame | null>(null)
 const editDialogOpen = ref(false)
 const feedbackMessage = ref('')
-const relinkMismatchGame = ref<LibraryGame | null>(null)
 const importErrors = ref<Array<{ fileName: string; message: string }>>([])
+const pendingAmbiguousZips = ref<File[]>([])
+const pendingLinkSuggestions = ref<CloudLinkSuggestion[]>([])
+const dragDepth = ref(0)
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const relinkInputRef = ref<HTMLInputElement | null>(null)
-const biosInputRef = ref<HTMLInputElement | null>(null)
 const pendingRelinkGame = ref<LibraryGame | null>(null)
-const activeSystemBios = ref<LocalBiosRecord[]>([])
-const activeServerBios = ref<ServerBiosSummary[]>([])
 
-const activeServerOnlyBios = computed(() => {
-  const localNames = new Set(activeSystemBios.value.map((b) => b.fileName))
-  return activeServerBios.value.filter((b) => !localNames.has(b.fileName))
-})
+const isDraggingFiles = computed(() => dragDepth.value > 0)
 
-const refreshActiveBios = async () => {
-  if (import.meta.server || !activeSystemDef.value) {
-    activeSystemBios.value = []
-    activeServerBios.value = []
-    return
-  }
-  const sysId = activeSystemDef.value.id
-  const [localList, serverList] = await Promise.all([
-    activeSystemDef.value.biosSpec ? listBiosForSystem(sysId).catch(() => []) : Promise.resolve([]),
-    authenticated.value ? listServerBiosForSystem(sysId).catch(() => []) : Promise.resolve([]),
-  ])
-  activeSystemBios.value = localList
-  activeServerBios.value = serverList
-}
-
-const handleImportBiosChange = async (event: Event) => {
-  const input = event.target
-  const sys = activeSystemDef.value
-  if (!(input instanceof HTMLInputElement) || !input.files?.length || !sys?.biosSpec) return
-  const files = Array.from(input.files)
-  input.value = ''
-  feedbackMessage.value = ''
-  importErrors.value = []
-
-  for (const file of files) {
-    try {
-      const saved = await importBiosFile(sys.id, file)
-      feedbackMessage.value = `BIOS local « ${saved.fileName} » enregistré sur cet appareil (${sys.shortName}).`
-    } catch (error) {
-      importErrors.value.push({
-        fileName: file.name,
-        message: error instanceof Error ? error.message : "Impossible d'importer ce BIOS.",
-      })
-    }
-  }
-  await refreshActiveBios()
-}
-
-const handleDeleteBios = async (fileName: string) => {
-  const sys = activeSystemDef.value
-  if (!sys) return
-  await deleteBiosFile(sys.id, fileName)
-  await refreshActiveBios()
-  feedbackMessage.value = `BIOS local « ${fileName} » retiré de cet appareil.`
-}
-
-const activeTheme = computed(() => getChannelTheme(selectedChannel.value))
-
-const activeSystemDef = computed(() =>
-  selectedChannel.value === 'all' ? null : getSystemDefinition(selectedChannel.value),
+const activeAcceptFilter = computed(() =>
+  selectedChannel.value === 'all' ? ACCEPT_ROM_FILES : getSystemAcceptFilter(selectedChannel.value),
 )
-
-const activeAcceptFilter = computed(() => getSystemAcceptFilter(selectedChannel.value))
 
 const relinkAcceptFilter = computed(() =>
   pendingRelinkGame.value
     ? getSystemAcceptFilter(pendingRelinkGame.value.systemId)
-    : activeAcceptFilter.value,
+    : ACCEPT_ROM_FILES,
 )
-
-const roomStyle = computed(() => ({
-  '--room-accent': activeTheme.value.accentColor,
-  '--room-ambient': activeTheme.value.ambientHex,
-  '--room-glow': activeTheme.value.glowHex,
-}))
 
 const channelGames = computed(() => {
   if (selectedChannel.value === 'all') return games.value
@@ -154,20 +92,21 @@ const filteredGames = computed(() => {
 })
 
 const lastPlayedGame = computed(
-  () => channelGames.value.find((game) => game.lastPlayedAt !== null) ?? null,
+  () => games.value.find((game) => game.lastPlayedAt !== null) ?? null,
 )
 
-const cloudOnlyCount = computed(
-  () => channelGames.value.filter((game) => game.romAvailable === false).length,
-)
+const lastPlayedCover = computed(() => {
+  const g = lastPlayedGame.value
+  if (!g) return null
+  if (g.coverUrl) return g.coverUrl
+  return buildLibretroBoxartCandidates(g.systemId, g.fileName, g.title)[0] ?? g.fallbackCoverUrl
+})
 
-const stepChannel = (delta: -1 | 1) => {
-  const idx = CHANNEL_IDS.indexOf(selectedChannel.value)
-  const next = (idx + delta + CHANNEL_IDS.length) % CHANNEL_IDS.length
-  const nextId = CHANNEL_IDS[next]
-  if (nextId) {
-    selectedChannel.value = nextId
-  }
+const supportedSystemsLabel = computed(() => SYSTEMS.map((s) => s.shortName).join(' · '))
+
+const openSettings = (tab: HubSettingsTab = 'cloud') => {
+  settingsTab.value = tab
+  settingsDialogOpen.value = true
 }
 
 const openImportPicker = () => {
@@ -176,7 +115,6 @@ const openImportPicker = () => {
 
 const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
   feedbackMessage.value = ''
-  relinkMismatchGame.value = null
   importErrors.value = []
 
   const effectiveForced =
@@ -192,6 +130,31 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
           : undefined)
 
   const result = await importFiles(files, effectiveForced)
+
+  const ambiguousFiles: File[] = []
+  const hardErrors: Array<{ fileName: string; message: string }> = []
+  for (const err of result.errors) {
+    const matchedZip =
+      !effectiveForced &&
+      err.fileName.toLowerCase().endsWith('.zip') &&
+      err.message.includes('Format non reconnu')
+        ? files.find((f) => f.name === err.fileName)
+        : undefined
+    if (matchedZip) {
+      ambiguousFiles.push(matchedZip)
+    } else {
+      hardErrors.push(err)
+    }
+  }
+
+  if (ambiguousFiles.length > 0) {
+    pendingAmbiguousZips.value = [...pendingAmbiguousZips.value, ...ambiguousFiles]
+  }
+  if (result.linkSuggestions.length > 0) {
+    pendingLinkSuggestions.value = [...pendingLinkSuggestions.value, ...result.linkSuggestions]
+  }
+  importErrors.value = hardErrors
+
   if (result.imported.length > 0) {
     const firstImported = result.imported[0]
     feedbackMessage.value =
@@ -199,7 +162,6 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
         ? `« ${firstImported?.title} » ajouté sur cet appareil.`
         : `${result.imported.length} jeux ajoutés sur cet appareil.`
 
-    // If user is currently tuned to a different specific console, zap directly to the imported console
     if (
       firstImported &&
       selectedChannel.value !== 'all' &&
@@ -208,7 +170,30 @@ const handleImportFiles = async (files: File[], forcedSystemId?: SystemId) => {
       selectedChannel.value = firstImported.systemId
     }
   }
-  importErrors.value = result.errors
+}
+
+const resolveAmbiguousZip = async (file: File, systemId: SystemId) => {
+  pendingAmbiguousZips.value = pendingAmbiguousZips.value.filter((f) => f !== file)
+  await handleImportFiles([file], systemId)
+}
+
+const dismissAmbiguousZip = (file: File) => {
+  pendingAmbiguousZips.value = pendingAmbiguousZips.value.filter((f) => f !== file)
+}
+
+const handleAcceptLinkSuggestion = async (suggestion: CloudLinkSuggestion) => {
+  pendingLinkSuggestions.value = pendingLinkSuggestions.value.filter(
+    (s) => s.localGame.gameHash !== suggestion.localGame.gameHash,
+  )
+  await linkGameToCloudEntry(suggestion.localGame.gameHash, suggestion.candidate.gameHash)
+  feedbackMessage.value = `« ${suggestion.candidate.title} » lié à tes sauvegardes cloud existantes.`
+}
+
+const handleDismissLinkSuggestion = async (suggestion: CloudLinkSuggestion) => {
+  pendingLinkSuggestions.value = pendingLinkSuggestions.value.filter(
+    (s) => s.localGame.gameHash !== suggestion.localGame.gameHash,
+  )
+  await confirmKeepSeparate(suggestion.localGame.gameHash)
 }
 
 const handleFileInputChange = (event: Event) => {
@@ -236,17 +221,11 @@ const handleRelinkFileChange = async (event: Event) => {
   if (!file) return
 
   feedbackMessage.value = ''
-  relinkMismatchGame.value = null
   importErrors.value = []
 
   try {
-    const { game: imported, exactHashMatch } = await relinkCloudGame(target, file)
-    if (exactHashMatch) {
-      await navigateTo(`/play/${imported.gameHash}`)
-      return
-    }
-    relinkMismatchGame.value = imported
-    feedbackMessage.value = `« ${imported.title} » chargé, mais son empreinte diffère de la fiche cloud d'origine (les sauvegardes cloud restent liées à l'autre révision de ROM).`
+    const { game: imported } = await relinkCloudGame(target, file)
+    await navigateTo(`/play/${imported.gameHash}`)
   } catch (error) {
     importErrors.value = [
       {
@@ -268,13 +247,24 @@ const handleSaveGameDetails = async (
     title: string
     description: string
     coverUrl: string
+    releaseYear?: number
+    genres?: string[]
+    saveKey?: string
     dosExecutable?: string
     dosAutoexec?: string
     dosMountCdrom?: boolean
     dosCycles?: DosCyclesPreset
   },
 ) => {
-  await updateGameDetails(gameHash, details)
+  const { saveKey, ...metadataDetails } = details
+  await updateGameDetails(gameHash, metadataDetails)
+  if (saveKey !== undefined) {
+    if (saveKey) {
+      await linkGameToCloudEntry(gameHash, saveKey)
+    } else {
+      await unlinkGameFromCloudEntry(gameHash)
+    }
+  }
   feedbackMessage.value = `Fiche de « ${details.title} » mise à jour.`
 }
 
@@ -284,15 +274,40 @@ const handleRemoveGame = async (
   removeFromCloud = false,
 ) => {
   await removeGame(gameHash, deleteSaves, removeFromCloud)
+  if (
+    selectedChannel.value !== 'all' &&
+    !games.value.some((g) => g.systemId === selectedChannel.value)
+  ) {
+    selectedChannel.value = 'all'
+  }
+}
+
+const handleDragEnter = (event: DragEvent) => {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  dragDepth.value += 1
+}
+
+const handleDragOver = (event: DragEvent) => {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+}
+
+const handleDragLeave = (event: DragEvent) => {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  dragDepth.value = Math.max(0, dragDepth.value - 1)
+}
+
+const handleDrop = (event: DragEvent) => {
+  event.preventDefault()
+  dragDepth.value = 0
+  const dropped = event.dataTransfer?.files
+  if (!dropped?.length) return
+  void handleImportFiles(Array.from(dropped))
 }
 
 watch(selectedChannel, () => {
   onlyFavorites.value = false
-  void refreshActiveBios()
-})
-
-watch(authenticated, () => {
-  void refreshActiveBios()
 })
 
 onMounted(async () => {
@@ -300,19 +315,34 @@ onMounted(async () => {
   if (authenticated.value) {
     await syncCloudLibrary()
   }
-  await refreshActiveBios()
 })
 </script>
 
 <template>
-  <div class="lounge-page relative flex min-h-dvh flex-col" :style="roomStyle">
-    <!-- Dynamic living-room atmospheric background tied to the selected console -->
+  <div
+    class="hub-page relative flex min-h-dvh flex-col"
+    @dragenter="handleDragEnter"
+    @dragover="handleDragOver"
+    @dragleave="handleDragLeave"
+    @drop="handleDrop"
+  >
+    <!-- Global drag-and-drop overlay (visible only while dragging files) -->
     <div
-      class="lounge-room-bg pointer-events-none fixed inset-0 -z-10 transition-all duration-500"
-      aria-hidden="true"
-    />
+      v-if="isDraggingFiles"
+      class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-dark/85 p-6 backdrop-blur-sm"
+    >
+      <div
+        class="flex max-w-md flex-col items-center rounded-2xl border-2 border-dashed border-neon-cyan/80 bg-dark-surface/90 px-8 py-10 text-center shadow-2xl"
+      >
+        <span class="text-3xl" aria-hidden="true">🕹️</span>
+        <p class="mt-3 font-pixel text-xs text-neon-cyan">Relâche tes ROMs ou archives ici</p>
+        <p class="mt-2 text-sm text-slate-300">
+          Import 100 % local dans ton navigateur · détection automatique du système
+        </p>
+      </div>
+    </div>
 
-    <!-- Universal hidden ROM picker (supports auto-detection + filtered console extensions) -->
+    <!-- Hidden ROM pickers -->
     <input
       ref="fileInputRef"
       type="file"
@@ -322,8 +352,6 @@ onMounted(async () => {
       aria-label="Sélectionner des fichiers de jeux"
       @change="handleFileInputChange"
     />
-
-    <!-- Dedicated hidden ROM picker when relinking a cloud-history game -->
     <input
       ref="relinkInputRef"
       type="file"
@@ -333,113 +361,158 @@ onMounted(async () => {
       @change="handleRelinkFileChange"
     />
 
-    <!-- Slim top navigation bar -->
+    <!-- Compact single-row sticky top bar -->
     <header
-      class="sticky top-0 z-30 border-b border-white/10 bg-dark/85 backdrop-blur-md"
+      class="sticky top-0 z-30 border-b border-white/10 bg-[#080c17]/85 backdrop-blur-md"
       style="padding-top: env(safe-area-inset-top, 0px);"
     >
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
-        <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
+      <div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-3 sm:px-5">
+        <div class="flex shrink-0 items-center gap-2.5">
           <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-dark-card text-lg shadow-md transition-colors duration-300 sm:h-10 sm:w-10 sm:text-xl"
-            :style="{
-              borderColor: `${activeTheme.accentColor}88`,
-              boxShadow: `0 0 18px ${activeTheme.accentColor}26`,
-            }"
+            class="flex h-8 w-8 items-center justify-center rounded-lg border border-neon-cyan/40 bg-dark-surface text-base"
             aria-hidden="true"
           >
             🕹️
           </span>
-          <div class="min-w-0">
-            <h1
-              class="truncate font-pixel text-xs tracking-wide transition-colors duration-300 sm:text-base"
-              :style="{
-                color: activeTheme.accentColor,
-                textShadow: `0 0 14px ${activeTheme.accentColor}66`,
-              }"
-            >
-              Games Lab
-            </h1>
-            <p class="hidden text-xs text-slate-400 sm:block">
-              Salon rétro BYOR · Consoles &amp; MS-DOS
-            </p>
-          </div>
+          <h1 class="font-pixel text-xs tracking-wide text-neon-cyan sm:text-sm">Games Lab</h1>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            class="retro-btn-secondary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
-            aria-label="Ouvrir l'aide, les contrôles et la FAQ"
-            @click="helpDialogOpen = true"
-          >
-            ? <span class="hidden sm:inline">Aide</span>
-          </button>
+        <!-- Inline desktop search -->
+        <div v-if="games.length > 0" class="hidden max-w-xs flex-1 sm:block">
+          <label class="sr-only" for="hub-search-desktop">Rechercher un jeu ou une console</label>
+          <input
+            id="hub-search-desktop"
+            v-model="searchQuery"
+            type="search"
+            placeholder="Rechercher un jeu, une console…"
+            class="w-full rounded-lg border border-white/10 bg-dark-surface/85 px-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-neon-cyan"
+          />
+        </div>
 
+        <div class="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            class="retro-btn-secondary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
-            @click="cloudDialogOpen = true"
-          >
-            <span
-              class="h-2.5 w-2.5 rounded-full"
-              :class="
-                authenticated
-                  ? 'bg-emerald-400 shadow-sm shadow-emerald-400'
-                  : configured
-                    ? 'bg-amber-400'
-                    : 'bg-slate-500'
-              "
-              aria-hidden="true"
-            />
-            <span>{{ authenticated ? 'Cloud actif' : 'Sync Cloud' }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="retro-btn-primary px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm"
+            class="retro-btn-primary px-3 py-1.5 text-xs sm:px-3.5 sm:text-sm"
             :disabled="isImporting"
-            aria-label="Charger un jeu"
+            aria-label="Ajouter un jeu"
             @click="openImportPicker"
           >
-            {{ isImporting ? 'Import…' : '+' }}
-            <span class="hidden sm:inline">{{ isImporting ? '' : 'Charger un jeu' }}</span>
+            {{ isImporting ? 'Import…' : '+ Ajouter' }}
+          </button>
+
+          <button
+            type="button"
+            class="retro-btn-secondary relative px-2.5 py-1.5 text-sm"
+            aria-label="Paramètres, Cloud, BIOS et Aide"
+            title="Paramètres, Sync Cloud, BIOS & Aide"
+            @click="openSettings('cloud')"
+          >
+            <span aria-hidden="true">⚙</span>
+            <span
+              v-if="authenticated"
+              class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400"
+              aria-hidden="true"
+            />
           </button>
         </div>
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 space-y-5 px-3 py-5 sm:px-4 sm:py-6">
-      <!-- Feedback & error banners -->
+    <main class="mx-auto w-full max-w-6xl flex-1 space-y-5 px-3 py-5 sm:px-5 sm:py-6">
+      <!-- Feedback banner -->
       <div
         v-if="feedbackMessage"
         role="status"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-100"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-100"
       >
         <span>{{ feedbackMessage }}</span>
-        <div class="flex items-center gap-3">
-          <NuxtLink
-            v-if="relinkMismatchGame"
-            :to="`/play/${relinkMismatchGame.gameHash}`"
-            class="rounded-lg border border-emerald-300/60 bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-white no-underline hover:bg-emerald-500/35"
-          >
-            ▶ Lancer quand même
-          </NuxtLink>
+        <button
+          type="button"
+          class="min-h-0 text-xs text-emerald-200 underline"
+          @click="feedbackMessage = ''"
+        >
+          Fermer
+        </button>
+      </div>
+
+      <!-- Cross-device save linking suggestion (e.g. different ZIP on PC vs mobile) -->
+      <div
+        v-for="suggestion in pendingLinkSuggestions"
+        :key="suggestion.localGame.gameHash"
+        role="region"
+        aria-label="Proposition de liaison des sauvegardes cloud"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-100"
+      >
+        <p>
+          « <span class="font-semibold text-white">{{ suggestion.localGame.title }}</span> » correspond-il à ta fiche cloud «
+          <span class="font-semibold text-white">{{ suggestion.candidate.title }}</span> »
+          <template v-if="suggestion.candidate.cloudSaveSlots?.length">
+            ({{ suggestion.candidate.cloudSaveSlots.length }} save{{ suggestion.candidate.cloudSaveSlots.length > 1 ? 's' : '' }})
+          </template>
+          ?
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="text-xs text-emerald-200 underline"
-            @click="
-              () => {
-                feedbackMessage = ''
-                relinkMismatchGame = null
-              }
-            "
+            class="retro-btn-primary px-3 py-1.5 text-xs"
+            @click="handleAcceptLinkSuggestion(suggestion)"
           >
-            Fermer
+            🔗 Lier les sauvegardes
+          </button>
+          <button
+            type="button"
+            class="retro-btn-secondary px-3 py-1.5 text-xs"
+            @click="handleDismissLinkSuggestion(suggestion)"
+          >
+            Garder séparé
           </button>
         </div>
       </div>
 
+      <!-- Ambiguous ZIP quick-chooser (e.g. Arcade FBNeo .zip) -->
+      <div
+        v-for="zipFile in pendingAmbiguousZips"
+        :key="zipFile.name"
+        role="region"
+        aria-label="Choisir le système pour l'archive ZIP"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neon-cyan/40 bg-dark-surface/90 px-4 py-3 text-sm"
+      >
+        <p class="text-slate-200">
+          Archive <span class="font-mono text-neon-cyan">{{ zipFile.name }}</span> : pour quel système l'importer ?
+        </p>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            class="retro-btn-secondary px-2.5 py-1 text-xs"
+            @click="resolveAmbiguousZip(zipFile, 'arcade')"
+          >
+            Arcade / Neo Geo
+          </button>
+          <button
+            type="button"
+            class="retro-btn-secondary px-2.5 py-1 text-xs"
+            @click="resolveAmbiguousZip(zipFile, 'dos')"
+          >
+            MS-DOS
+          </button>
+          <button
+            type="button"
+            class="retro-btn-secondary px-2.5 py-1 text-xs"
+            @click="resolveAmbiguousZip(zipFile, 'amiga')"
+          >
+            Amiga
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 text-xs text-slate-400 hover:text-white"
+            @click="dismissAmbiguousZip(zipFile)"
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+
+      <!-- Import errors -->
       <div
         v-if="importErrors.length > 0"
         role="alert"
@@ -453,218 +526,126 @@ onMounted(async () => {
         </ul>
       </div>
 
-      <!-- Console Channel Shelf -->
-      <ConsoleShelf v-model:channel="selectedChannel" :games="games" />
-
-      <!-- Old-school CRT Television Stage -->
-      <RetroTvStage
-        :theme="activeTheme"
-        :authenticated="authenticated"
-        :total-channel-games="channelGames.length"
-        :favorite-count="favoriteCount"
-        :only-favorites="onlyFavorites"
-        :search-query="searchQuery"
-        @prev-channel="stepChannel(-1)"
-        @next-channel="stepChannel(1)"
-        @open-cloud-sync="cloudDialogOpen = true"
-        @update:only-favorites="onlyFavorites = $event"
-        @update:search-query="searchQuery = $event"
-        @drop-files="handleImportFiles"
+      <!-- Loading -->
+      <div
+        v-if="isLoading && games.length === 0"
+        class="py-20 text-center text-sm text-slate-400"
       >
-        <!-- BIOS bar: shows local OPFS BIOS + private server BIOS (when authenticated) + fallback hint -->
-        <div
-          v-if="activeSystemDef && (activeSystemDef.biosSpec || activeServerOnlyBios.length > 0)"
-          class="mb-5 flex flex-col gap-2.5 rounded-xl border border-slate-700/70 bg-dark/65 px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
-        >
-          <input
-            v-if="activeSystemDef.biosSpec"
-            ref="biosInputRef"
-            type="file"
-            multiple
-            :accept="activeSystemDef.biosSpec.accept"
-            class="sr-only"
-            :aria-label="`Importer un fichier ${activeSystemDef.biosSpec.label}`"
-            @change="handleImportBiosChange"
-          />
-          <div class="min-w-0 space-y-1">
-            <p class="font-semibold text-slate-100">
-              🧩 {{ activeSystemDef.biosSpec?.label ?? `BIOS ${activeSystemDef.name} (serveur privé)` }}
-              <span v-if="activeSystemBios.length > 0" class="ml-1.5 text-emerald-300">
-                ({{ activeSystemBios.length }} local)
-              </span>
-              <span v-if="activeServerOnlyBios.length > 0" class="ml-1.5 text-neon-cyan">
-                ({{ activeServerOnlyBios.length }} cloud privé)
-              </span>
-            </p>
-            <p class="text-slate-400">
-              <template v-if="activeServerOnlyBios.length > 0">
-                BIOS privés du serveur actifs automatiquement sur cet appareil (les fichiers locaux OPFS restent prioritaires).
-              </template>
-              <template v-else-if="activeSystemDef.biosSpec">
-                {{ activeSystemDef.biosSpec.hint }}
-              </template>
-            </p>
-            <div
-              v-if="activeSystemBios.length > 0 || activeServerOnlyBios.length > 0"
-              class="flex flex-wrap gap-1.5 pt-1"
-            >
-              <span
-                v-for="bios in activeSystemBios"
-                :key="bios.id"
-                class="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-200"
-              >
-                <span>{{ bios.fileName }}</span>
-                <button
-                  type="button"
-                  class="min-h-0 text-rose-300 hover:text-rose-200"
-                  :aria-label="`Supprimer le BIOS ${bios.fileName}`"
-                  @click="handleDeleteBios(bios.fileName)"
-                >
-                  ✕
-                </button>
-              </span>
-              <span
-                v-for="bios in activeServerOnlyBios"
-                :key="`server:${bios.fileName}`"
-                class="inline-flex items-center gap-1 rounded-md border border-neon-cyan/40 bg-neon-cyan/10 px-2 py-0.5 font-mono text-[11px] text-neon-cyan"
-                :title="bios.label"
-              >
-                <span aria-hidden="true">☁️</span>
-                <span>{{ bios.fileName }}</span>
-              </span>
-            </div>
-          </div>
+        Chargement de ta bibliothèque…
+      </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-2">
-            <button
-              v-if="configured && !authenticated"
-              type="button"
-              class="retro-btn-secondary border-neon-cyan/40 px-3 py-1.5 text-xs text-neon-cyan"
-              @click="cloudDialogOpen = true"
-            >
-              ☁️ Déverrouiller BIOS VPS
-            </button>
-            <button
-              v-if="activeSystemDef.biosSpec"
-              type="button"
-              class="retro-btn-secondary px-3 py-1.5 text-xs"
-              @click="biosInputRef?.click()"
-            >
-              + Importer BIOS local
-            </button>
-          </div>
-        </div>
-
-        <!-- Quick Resume strip inside the TV when a last-played game exists -->
+      <!-- Library populated -->
+      <template v-else-if="games.length > 0">
+        <!-- Compact Quick Resume bar -->
         <section
-          v-if="lastPlayedGame && !searchQuery && !onlyFavorites"
+          v-if="lastPlayedGame && !searchQuery && !onlyFavorites && selectedChannel === 'all'"
           aria-label="Reprendre la dernière partie"
-          class="mb-5 flex flex-col gap-3 rounded-xl border bg-dark/70 p-4 sm:flex-row sm:items-center sm:justify-between"
-          :style="{ borderColor: `${activeTheme.accentColor}44` }"
+          class="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-dark-surface/85 p-3 backdrop-blur-sm sm:px-4"
         >
-          <div class="min-w-0">
-            <p
-              class="font-pixel text-[10px]"
-              :style="{ color: activeTheme.accentColor }"
+          <div class="flex min-w-0 items-center gap-3">
+            <div
+              class="relative h-14 w-11 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-dark"
             >
-              Reprendre la partie
-            </p>
-            <h3 class="mt-1 truncate text-lg font-bold text-white">{{ lastPlayedGame.title }}</h3>
-            <p class="mt-0.5 text-xs text-slate-300">
-              {{ getSystemDefinition(lastPlayedGame.systemId).name }}
-              <template v-if="lastPlayedGame.sizeBytes > 0">
-                · {{ formatBytes(lastPlayedGame.sizeBytes) }}
-              </template>
-              <template v-if="lastPlayedGame.romAvailable === false">
-                · ☁ Historique cloud (ROM locale à charger)
-              </template>
-            </p>
+              <img
+                v-if="lastPlayedCover"
+                :src="lastPlayedCover"
+                :alt="`Jaquette de ${lastPlayedGame.title}`"
+                class="h-full w-full object-contain p-0.5"
+              />
+              <div
+                v-else
+                class="flex h-full w-full items-center justify-center font-pixel text-[9px] text-neon-cyan"
+                aria-hidden="true"
+              >
+                {{ getSystemDefinition(lastPlayedGame.systemId).shortName }}
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-xs text-slate-400">
+                Reprendre · {{ getSystemDefinition(lastPlayedGame.systemId).name }}
+              </p>
+              <h2 class="truncate text-base font-semibold text-white">
+                {{ lastPlayedGame.title }}
+              </h2>
+            </div>
           </div>
 
           <button
             v-if="lastPlayedGame.romAvailable === false"
             type="button"
-            class="retro-btn-primary shrink-0 px-4 py-2.5 text-sm"
+            class="retro-btn-primary shrink-0 px-3.5 py-2 text-xs sm:text-sm"
             @click="handleRequestRelinkRom(lastPlayedGame)"
           >
-            📂 Charger la ROM &amp; reprendre
+            ☁ Charger ROM
           </button>
           <NuxtLink
             v-else
             :to="`/play/${lastPlayedGame.gameHash}`"
-            class="retro-btn-primary shrink-0 px-4 py-2.5 text-sm no-underline"
+            class="retro-btn-primary shrink-0 px-4 py-2 text-xs no-underline sm:text-sm"
           >
-            ▶ Reprendre maintenant
+            ▶ Reprendre
           </NuxtLink>
         </section>
 
-        <!-- Loading indicator -->
-        <div
-          v-if="isLoading && games.length === 0"
-          class="py-16 text-center text-sm text-slate-400"
-        >
-          Allumage du tube cathodique…
+        <!-- Mobile search field -->
+        <div class="sm:hidden">
+          <label class="sr-only" for="hub-search-mobile">Rechercher un jeu ou une console</label>
+          <input
+            id="hub-search-mobile"
+            v-model="searchQuery"
+            type="search"
+            placeholder="Rechercher un jeu, une console…"
+            class="w-full rounded-xl border border-white/10 bg-dark-surface/85 px-3.5 py-2 text-sm text-white placeholder:text-slate-400 focus:border-neon-cyan"
+          />
         </div>
 
-        <!-- Games grid inside the CRT screen -->
-        <div v-else-if="filteredGames.length > 0" class="space-y-4">
-          <div
-            v-if="cloudOnlyCount > 0 || isSyncingHistory"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-100"
+        <!-- Compact active-console filter bar + Favorites pill -->
+        <div class="flex items-center justify-between gap-2">
+          <ConsoleShelf v-model:channel="selectedChannel" :games="games" />
+
+          <button
+            v-if="favoriteCount > 0 || onlyFavorites"
+            type="button"
+            class="shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+            :class="
+              onlyFavorites
+                ? 'border-neon-magenta bg-neon-magenta/20 text-pink-100'
+                : 'border-white/15 bg-dark-surface/80 text-slate-300 hover:border-white/30 hover:text-white'
+            "
+            :aria-pressed="onlyFavorites"
+            @click="onlyFavorites = !onlyFavorites"
           >
-            <span v-if="isSyncingHistory">Synchronisation de ton historique cloud…</span>
-            <span v-else>
-              ☁ {{ cloudOnlyCount }} jeu{{ cloudOnlyCount > 1 ? 'x' : '' }} issu{{ cloudOnlyCount > 1 ? 's' : '' }}
-              de ton historique cloud : clique dessus pour charger la ROM locale et reprendre tes sauvegardes.
-            </span>
-          </div>
-
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <LibraryGameCard
-              v-for="game in filteredGames"
-              :key="game.gameHash"
-              :game="game"
-              @toggle-favorite="toggleFavorite"
-              @edit="openEditGame"
-              @remove="handleRemoveGame"
-              @request-rom="handleRequestRelinkRom"
-            />
-
-            <!-- Quick cartridge insert tile inside the TV -->
-            <button
-              type="button"
-              class="insert-cartridge-tile flex min-h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-600/70 bg-dark/45 p-5 text-center transition-colors hover:bg-dark/75"
-              :style="{ '--tile-accent': activeTheme.accentColor }"
-              :disabled="isImporting"
-              @click="openImportPicker"
-            >
-              <ConsoleIcon
-                :system-id="activeTheme.id"
-                :accent-color="activeTheme.accentColor"
-                class="h-11 w-14 text-slate-300"
-              />
-              <span class="mt-3 font-pixel text-[11px] text-white">
-                {{
-                  activeSystemDef
-                    ? `+ Ajouter un jeu ${activeSystemDef.shortName}`
-                    : '+ Ajouter un jeu'
-                }}
-              </span>
-              <span class="mt-1.5 text-xs text-slate-400">
-                Glisse ta ROM ou clique pour parcourir ({{
-                  activeSystemDef ? activeSystemDef.extensions.join(' / ') : 'tous formats'
-                }})
-              </span>
-            </button>
-          </div>
+            ★ Favoris ({{ favoriteCount }})
+          </button>
         </div>
 
-        <!-- Empty search / favorites match -->
+        <p v-if="isSyncingHistory" class="text-xs text-slate-400">
+          Synchronisation de l'historique cloud…
+        </p>
+
+        <!-- Clean poster grid -->
         <div
-          v-else-if="channelGames.length > 0"
-          class="rounded-xl border border-slate-700/70 bg-dark/60 p-8 text-center text-sm text-slate-300"
+          v-if="filteredGames.length > 0"
+          class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5"
         >
-          <p>Aucun jeu ne correspond à ce filtre ou à cette recherche.</p>
+          <LibraryGameCard
+            v-for="game in filteredGames"
+            :key="game.gameHash"
+            :game="game"
+            @toggle-favorite="toggleFavorite"
+            @edit="openEditGame"
+            @remove="handleRemoveGame"
+            @request-rom="handleRequestRelinkRom"
+          />
+        </div>
+
+        <!-- Empty search / filter state -->
+        <div
+          v-else
+          class="rounded-2xl border border-white/10 bg-dark-surface/65 p-10 text-center text-sm text-slate-300"
+        >
+          <p>Aucun jeu ne correspond à cette recherche.</p>
           <button
             type="button"
             class="retro-btn-secondary mt-3 text-xs"
@@ -672,150 +653,86 @@ onMounted(async () => {
               () => {
                 searchQuery = ''
                 onlyFavorites = false
+                selectedChannel = 'all'
               }
             "
           >
-            Réinitialiser les filtres
+            Tout afficher
           </button>
         </div>
+      </template>
 
-        <!-- Inviting CRT Screen: Empty channel or first visit (App-first minimal) -->
+      <!-- Focused empty library state -->
+      <section
+        v-else
+        class="mx-auto flex max-w-xl flex-col items-center justify-center rounded-2xl border border-white/10 bg-dark-surface/75 px-6 py-12 text-center backdrop-blur-sm sm:my-8 sm:py-16"
+      >
         <div
-          v-else
-          class="flex flex-col items-center justify-center px-2 py-10 text-center sm:py-14"
+          class="flex h-16 w-16 items-center justify-center rounded-2xl border border-neon-cyan/40 bg-dark text-3xl"
+          aria-hidden="true"
         >
-          <div
-            class="flex h-24 w-32 items-center justify-center rounded-2xl border bg-dark/75 p-3 shadow-lg"
-            :style="{
-              borderColor: `${activeTheme.accentColor}55`,
-              boxShadow: `0 0 36px -8px ${activeTheme.accentColor}66`,
-            }"
-          >
-            <ConsoleIcon
-              :system-id="activeTheme.id"
-              :accent-color="activeTheme.accentColor"
-              class="h-16 w-24"
-            />
-          </div>
-
-          <h3 class="mt-5 font-pixel text-xs leading-relaxed text-white sm:text-sm">
-            {{
-              activeSystemDef
-                ? `Prêt pour ${activeSystemDef.name}`
-                : 'Charge tes propres jeux (BYOR)'
-            }}
-          </h3>
-
-          <p class="mt-2.5 max-w-md text-sm leading-relaxed text-slate-300">
-            <template v-if="activeSystemDef">
-              Glisse ou sélectionne {{ activeSystemDef.id === 'dos' ? 'une archive' : 'une ROM' }}
-              {{ activeSystemDef.name }} ({{ activeSystemDef.extensions.join(', ')
-              }}{{ activeSystemDef.extensions.includes('.zip') ? '' : ', .zip' }}), ou connecte-toi pour
-              retrouver ton historique.
-            </template>
-            <template v-else>
-              Rejoue à tes classiques rétro directement dans le navigateur. Glisse une ROM sur cet écran — aucun jeu n'est envoyé sur le serveur.
-            </template>
-          </p>
-
-          <!-- Two clear primary actions inside the CRT -->
-          <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              class="retro-btn-primary px-5 py-3 text-sm"
-              :disabled="isImporting"
-              @click="openImportPicker"
-            >
-              {{
-                isImporting
-                  ? 'Import en cours…'
-                  : activeSystemDef
-                    ? activeSystemDef.id === 'dos'
-                      ? '📂 Charger une archive DOS'
-                      : `📂 Charger une ROM ${activeSystemDef.shortName}`
-                    : '📂 Charger un jeu local'
-              }}
-            </button>
-
-            <button
-              v-if="!authenticated"
-              type="button"
-              class="retro-btn-secondary px-5 py-3 text-sm"
-              @click="cloudDialogOpen = true"
-            >
-              🔐 Se connecter (Historique &amp; saves)
-            </button>
-
-            <span
-              v-else
-              class="inline-flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
-            >
-              <span class="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
-              Connecté · Historique &amp; saves synchronisés
-            </span>
-          </div>
+          🕹️
         </div>
-      </RetroTvStage>
 
-      <StorageMeter
-        v-if="localGames.length > 0"
-        :storage="storageInfo"
-        :games-count="localGames.length"
-      />
+        <h2 class="mt-5 font-pixel text-xs leading-relaxed text-white sm:text-sm">
+          Charge tes propres jeux
+        </h2>
+
+        <p class="mt-2.5 max-w-md text-sm leading-relaxed text-slate-300">
+          Glisse une ROM ou une archive MS-DOS ici. Tes fichiers restent 100 % locaux dans ton navigateur — aucune ROM n'est envoyée sur le serveur.
+        </p>
+
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            class="retro-btn-primary px-5 py-2.5 text-sm"
+            :disabled="isImporting"
+            @click="openImportPicker"
+          >
+            {{ isImporting ? 'Import en cours…' : '+ Charger un jeu' }}
+          </button>
+
+          <button
+            v-if="configured && !authenticated"
+            type="button"
+            class="retro-btn-secondary px-4 py-2.5 text-sm"
+            @click="openSettings('cloud')"
+          >
+            Se connecter au cloud
+          </button>
+
+          <span
+            v-else-if="authenticated"
+            class="inline-flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200"
+          >
+            <span class="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+            Cloud synchronisé
+          </span>
+        </div>
+
+        <p class="mt-8 font-mono text-[11px] leading-relaxed text-slate-500">
+          17 systèmes : {{ supportedSystemsLabel }}
+        </p>
+      </section>
     </main>
 
-    <AppFooter @open-help="helpDialogOpen = true" @open-cloud-sync="cloudDialogOpen = true" />
+    <AppFooter
+      @open-help="openSettings('help')"
+      @open-cloud-sync="openSettings('cloud')"
+    />
 
-    <CloudSyncDialog v-model:open="cloudDialogOpen" />
-    <HelpFaqDialog v-model:open="helpDialogOpen" />
+    <HubSettingsDialog
+      v-model:open="settingsDialogOpen"
+      v-model:tab="settingsTab"
+      :storage="storageInfo"
+      :local-games-count="localGames.length"
+    />
+
     <EditGameDialog
       v-model:open="editDialogOpen"
       :game="editingGame"
+      :cloud-link-options="cloudHistory"
       @save="handleSaveGameDetails"
     />
   </div>
 </template>
-
-<style scoped>
-.lounge-room-bg {
-  background:
-    radial-gradient(
-      ellipse 80% 58% at 50% 16%,
-      color-mix(in oklab, var(--room-accent) 28%, transparent),
-      transparent 68%
-    ),
-    radial-gradient(
-      ellipse 68% 54% at 86% 82%,
-      color-mix(in oklab, var(--room-glow) 22%, transparent),
-      transparent 66%
-    ),
-    radial-gradient(
-      ellipse 60% 45% at 14% 78%,
-      color-mix(in oklab, var(--room-accent) 14%, transparent),
-      transparent 65%
-    ),
-    linear-gradient(
-      180deg var(--in-oklab),
-      color-mix(in oklab, var(--room-ambient) 56%, transparent) 0%,
-      rgba(7, 10, 20, 0.42) 100%
-    );
-}
-
-.insert-cartridge-tile:hover {
-  border-color: var(--tile-accent);
-}
-
-.lounge-page :deep(.retro-btn-primary) {
-  border-color: color-mix(in oklab, var(--room-accent) 82%, transparent);
-  background: linear-gradient(
-    135deg var(--in-oklab),
-    color-mix(in oklab, var(--room-accent) 26%, transparent),
-    color-mix(in oklab, var(--room-glow) 22%, transparent)
-  );
-}
-
-.lounge-page :deep(.retro-btn-primary:hover:not(:disabled)) {
-  border-color: var(--room-accent);
-  box-shadow: 0 0 20px color-mix(in oklab, var(--room-accent) 42%, transparent);
-}
-</style>

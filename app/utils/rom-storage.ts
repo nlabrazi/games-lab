@@ -2,6 +2,7 @@ import { detectSystemFromFileName, formatGameTitle, SUPPORTED_EXTENSIONS } from 
 import type { LibraryGame, StorageUsageEstimate, SystemId } from '~/types/emulator'
 import { extractZipEntry, inspectZipArchive } from './dos-zip'
 import { computeRomFingerprint } from './game-hash'
+import { resolveSaveKey } from './game-identity'
 
 export const GAMES_LAB_DB_NAME = 'games-lab-v2'
 export const GAMES_LAB_DB_VERSION = 2
@@ -306,11 +307,14 @@ export const updateLibraryGame = async (
   patch: Partial<
     Pick<
       LibraryGame,
+      | 'saveKey'
       | 'title'
       | 'description'
       | 'descriptionChecked'
       | 'coverUrl'
       | 'fallbackCoverUrl'
+      | 'releaseYear'
+      | 'genres'
       | 'favorite'
       | 'lastPlayedAt'
       | 'playTimeSeconds'
@@ -345,6 +349,12 @@ export const updateLibraryGame = async (
           ...existing,
           ...patch,
           updatedAt: new Date().toISOString(),
+          saveKey:
+            patch.saveKey !== undefined
+              ? patch.saveKey.trim() && patch.saveKey.trim() !== existing.gameHash
+                ? patch.saveKey.trim()
+                : undefined
+              : existing.saveKey,
           title: patch.title !== undefined ? patch.title.trim() || existing.title : existing.title,
           description:
             patch.description !== undefined ? patch.description.trim() : existing.description,
@@ -372,6 +382,9 @@ export const deleteLibraryGame = async (
   gameHash: string,
   alsoDeleteLocalSaves = false,
 ): Promise<void> => {
+  const existing = await getLibraryGame(gameHash).catch(() => null)
+  const targetSaveKey = existing ? resolveSaveKey(existing) : gameHash
+
   await Promise.all([
     deleteRomBinaryFromOpfs(gameHash),
     deleteRomBinaryFromIdb(gameHash),
@@ -379,12 +392,16 @@ export const deleteLibraryGame = async (
   ])
 
   if (alsoDeleteLocalSaves) {
+    const remaining = await listLibraryGames().catch(() => [])
+    const stillShared = remaining.some((item) => resolveSaveKey(item) === targetSaveKey)
+    if (stillShared) return
+
     const db = await openGamesLabDb()
     try {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(SAVES_STORE, 'readwrite')
         const index = tx.objectStore(SAVES_STORE).index('by-game')
-        const cursorReq = index.openCursor(IDBKeyRange.only(gameHash))
+        const cursorReq = index.openCursor(IDBKeyRange.only(targetSaveKey))
         cursorReq.onsuccess = () => {
           const cursor = cursorReq.result
           if (cursor) {

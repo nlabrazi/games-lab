@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import IndexPage from '../../app/pages/index.vue'
 import { GAMES_LAB_DB_NAME } from '../../app/utils/rom-storage'
@@ -12,7 +13,7 @@ const clearDb = () =>
     req.onblocked = () => resolve()
   })
 
-describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
+describe('Home Hub (pages/index.vue) — Poster Gallery, Active Filters & Cloud History', () => {
   beforeEach(async () => {
     await clearDb()
   })
@@ -22,7 +23,7 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
     await clearDb()
   })
 
-  it('switches console CRT channels, imports local ROMs, toggles favorites, edits, searches, and deletes', async () => {
+  it('imports local ROMs, filters by active consoles, edits via card menu, searches, and deletes', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url.includes('/api/game-info')) {
@@ -44,18 +45,10 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
 
     const wrapper = await mountSuspended(IndexPage)
     await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('Charge tes propres jeux (BYOR)')
-      expect(wrapper.text()).toContain('Salon Multi-Consoles')
+      expect(wrapper.text()).toContain('Charge tes propres jeux')
     })
 
-    // Zap TV to SNES channel
-    await wrapper.find('#console-tab-snes').trigger('click')
-    expect(wrapper.text()).toContain('Prêt pour Super Nintendo')
-    expect(wrapper.text()).toContain('CH-04')
-
-    // Zap back to AV-0 All
-    await wrapper.find('#console-tab-all').trigger('click')
-
+    // Import valid ROM + unsupported text file
     const input = wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]')
       .element as HTMLInputElement
     const snesRom = new File([new Uint8Array([1, 2, 3, 4])], 'Chrono_Trigger_(USA).sfc')
@@ -66,16 +59,20 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Chrono Trigger')
       expect(wrapper.text()).toContain('notes.txt')
+      expect(wrapper.find('#console-tab-snes').exists()).toBe(true)
     })
 
-    // Toggle favorite
-    const favBtn = wrapper.find('button[aria-label="Ajouter aux favoris"]')
-    await favBtn.trigger('click')
+    // Open contextual menu & toggle favorite
+    await wrapper.find('button[aria-label="Options pour Chrono Trigger"]').trigger('click')
+    const favItem = wrapper
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text().includes('Ajouter aux favoris'))
+    await favItem?.trigger('click')
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Favoris (1)')
     })
 
-    // Edit tile metadata via EditGameDialog
+    // Stub dialog methods for EditGameDialog
     const dialogs = wrapper.findAll('dialog')
     for (const d of dialogs) {
       const el = d.element as HTMLDialogElement
@@ -86,7 +83,12 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
       })
     }
 
-    await wrapper.find('button[aria-label="Modifier la fiche du jeu"]').trigger('click')
+    // Edit title via contextual menu -> EditGameDialog
+    await wrapper.find('button[aria-label="Options pour Chrono Trigger"]').trigger('click')
+    const editItem = wrapper
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text().includes('Fiche & jaquette'))
+    await editItem?.trigger('click')
     await vi.waitFor(() => {
       expect(wrapper.find('dialog.edit-game-dialog input[type="text"]').exists()).toBe(true)
     })
@@ -95,32 +97,90 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
     await wrapper.find('dialog.edit-game-dialog form').trigger('submit')
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Chrono Trigger FR')
-      expect(wrapper.text()).toContain('RPG temporel culte')
     })
 
     // Search miss & match
-    await wrapper.find('input[type="search"]').setValue('Inexistant')
+    const searchInput = wrapper.find('#hub-search-desktop')
+    await searchInput.setValue('Inexistant')
     expect(wrapper.text()).toContain('Aucun jeu ne correspond')
-    await wrapper.find('input[type="search"]').setValue('')
+    await searchInput.setValue('')
     expect(wrapper.text()).toContain('Chrono Trigger FR')
 
-    // Delete game
-    await wrapper.find('button[aria-label="Supprimer le jeu de l\'appareil"]').trigger('click')
-    const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('ROM seule'))
+    // Delete game via contextual menu
+    await wrapper.find('button[aria-label="Options pour Chrono Trigger FR"]').trigger('click')
+    const deleteItem = wrapper
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text().includes('Supprimer'))
+    await deleteItem?.trigger('click')
+    const confirmBtn = wrapper
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text().includes('ROM seule'))
     await confirmBtn?.trigger('click')
     await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('Charge tes propres jeux (BYOR)')
+      expect(wrapper.text()).toContain('Charge tes propres jeux')
     })
 
     wrapper.unmount()
   })
 
-  it('displays authenticated cloud history games and relinks a local ROM on demand', async () => {
+  it('prompts system selection when importing an ambiguous Arcade ZIP archive', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ configured: false, authenticated: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    const wrapper = await mountSuspended(IndexPage)
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Charge tes propres jeux')
+    })
+
+    const arcadeZipBytes = zipSync({
+      '201-p1.p1': strToU8('ROM-DATA'),
+      '201-s1.s1': strToU8('SPRITE-DATA'),
+    })
+    const zipCopy = new Uint8Array(arcadeZipBytes.byteLength)
+    zipCopy.set(arcadeZipBytes)
+    const arcadeZip = new File([zipCopy], 'mslug.zip', { type: 'application/zip' })
+
+    const input = wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]')
+      .element as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [arcadeZip], configurable: true })
+    await wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]').trigger('change')
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('mslug.zip')
+      expect(wrapper.text()).toContain('pour quel système')
+    })
+
+    const arcadeBtn = wrapper.findAll('button').find((b) => b.text().includes('Arcade / Neo Geo'))
+    await arcadeBtn?.trigger('click')
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('mslug')
+      expect(wrapper.find('#console-tab-arcade').exists()).toBe(true)
+    })
+
+    wrapper.unmount()
+  })
+
+  it('links a different local ROM revision seamlessly to an existing cloud entry via relink or suggestion banner', async () => {
     const cloudHash = 'c'.repeat(64)
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const pushedPayloads: Array<{ games: Array<{ gameHash: string; linkedHashes?: string[] }> }> =
+      []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url.includes('/api/auth/session')) {
         return new Response(JSON.stringify({ configured: true, authenticated: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/library') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}'))
+        pushedPayloads.push(body)
+        return new Response(JSON.stringify({ games: body.games ?? [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
@@ -160,21 +220,27 @@ describe('Home Hub (pages/index.vue) + CRT TV Lounge & Cloud History', () => {
       expect(wrapper.text()).toContain('ROM à charger')
     })
 
-    // Trigger relink flow with a different ROM revision -> imports & shows clear mismatch notice
-    const relinkInput = wrapper.find(
-      'input[aria-label="Charger la ROM locale pour le jeu sélectionné"]',
-    )
-    const clickSpy = vi.spyOn(relinkInput.element as HTMLInputElement, 'click')
-    await wrapper.find('button.card-link').trigger('click')
-    expect(clickSpy).toHaveBeenCalledTimes(1)
-
-    const romFile = new File([new Uint8Array([7, 8, 9, 10])], 'DKC_EU.sfc')
-    Object.defineProperty(relinkInput.element, 'files', { value: [romFile], configurable: true })
-    await relinkInput.trigger('change')
+    // 1. Import via standard picker with a different ROM revision -> offers 1-click link suggestion
+    const fileInput = wrapper.find('input[aria-label="Sélectionner des fichiers de jeux"]')
+    const euRom = new File([new Uint8Array([7, 8, 9, 10])], 'Donkey_Kong_Country_(EU).sfc')
+    Object.defineProperty(fileInput.element, 'files', { value: [euRom], configurable: true })
+    await fileInput.trigger('change')
 
     await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('empreinte diffère')
-      expect(wrapper.text()).toContain('Lancer quand même')
+      expect(wrapper.text()).toContain('correspond-il à ta fiche cloud')
+      expect(wrapper.text()).toContain('Lier les sauvegardes')
+    })
+
+    const linkBtn = wrapper.findAll('button').find((b) => b.text().includes('Lier les sauvegardes'))
+    await linkBtn?.trigger('click')
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('lié à tes sauvegardes cloud existantes')
+      expect(
+        pushedPayloads.some((p) =>
+          p.games.some((g) => g.gameHash === cloudHash && (g.linkedHashes?.length ?? 0) === 1),
+        ),
+      ).toBe(true)
     })
 
     wrapper.unmount()

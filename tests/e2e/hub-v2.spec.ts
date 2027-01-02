@@ -1,24 +1,20 @@
 import { expect, test } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
 
-test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
-  test('switches CRT console channels, imports local ROMs, persists across reload, and opens player route', async ({
+test.describe('Games Lab V3 — Poster Gallery Hub, Settings & Security', () => {
+  test('manages BIOS & Help in unified settings, imports local ROMs, filters active consoles, and opens player', async ({
     page,
   }) => {
     await page.goto('/', { waitUntil: 'networkidle' })
 
     await expect(page.getByRole('heading', { name: 'Games Lab' })).toBeVisible()
-    await expect(page.getByText('Charge tes propres jeux (BYOR)')).toBeVisible()
-    await expect(page.getByRole('button', { name: /Se connecter/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Charge tes propres jeux' })).toBeVisible()
 
-    // Zap CRT TV to Super Nintendo channel and verify ambient TV readout
-    await page.getByRole('tab', { name: /SNES/ }).click()
-    await expect(page.getByRole('heading', { name: 'Super Nintendo', exact: true })).toBeVisible()
-    await expect(page.getByText('Prêt pour Super Nintendo')).toBeVisible()
+    // Open unified Settings dialog -> test BIOS import/delete & Help tab
+    await page.getByRole('button', { name: 'Paramètres, Cloud, BIOS et Aide' }).click()
+    await expect(page.getByRole('heading', { name: 'Paramètres' })).toBeVisible()
 
-    // Zap to PlayStation 1 channel and verify optional local OPFS BIOS import/remove
-    await page.getByRole('tab', { name: /PS1/ }).click()
-    await expect(page.getByRole('heading', { name: 'PlayStation', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'BIOS' }).click()
     const biosInput = page.getByLabel('Importer un fichier BIOS PlayStation (optionnel)')
     await biosInput.setInputFiles({
       name: 'scph5501.bin',
@@ -29,9 +25,12 @@ test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
     await page.getByRole('button', { name: 'Supprimer le BIOS scph5501.bin' }).click()
     await expect(page.getByText('scph5501.bin', { exact: true })).toHaveCount(0)
 
-    // Zap back to AV-0 Tous
-    await page.getByRole('tab', { name: /Tous/ }).click()
+    await page.getByRole('tab', { name: 'Aide' }).click()
+    await expect(page.getByText('Clavier AZERTY (FR)')).toBeVisible()
 
+    await page.getByRole('button', { name: 'Fermer les paramètres' }).click()
+
+    // Import two local ROMs
     const fileInput = page.getByLabel('Sélectionner des fichiers de jeux')
     await fileInput.setInputFiles([
       {
@@ -49,7 +48,7 @@ test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
 
-    // Filter by GBA system channel
+    // Active console filter strip shows only active consoles (Tous, GBA, SNES)
     await page.getByRole('tab', { name: /GBA/ }).click()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toHaveCount(0)
@@ -61,32 +60,22 @@ test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
     await expect(page.getByRole('heading', { name: 'Super Mario World' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Pokemon Emerald' })).toBeVisible()
 
-    // Open Help & FAQ modal dialog and inspect controls/FAQ
-    await page.getByRole('button', { name: "Ouvrir l'aide, les contrôles et la FAQ" }).click()
-    await expect(page.getByRole('heading', { name: /Aide, Contrôles & FAQ/ })).toBeVisible()
-    await expect(page.getByText('Clavier AZERTY (FR)')).toBeVisible()
-    await page.getByRole('button', { name: "Fermer l'aide et la FAQ" }).click()
-
-    // Edit game tile description and verify it renders on the card
-    await page.getByRole('button', { name: 'Modifier la fiche du jeu' }).first().click()
+    // Edit game title via contextual ⋯ menu
+    await page.getByRole('button', { name: 'Options pour Super Mario World' }).click()
+    await page.getByRole('menuitem', { name: /Fiche & jaquette/ }).click()
     await expect(page.getByRole('heading', { name: 'Éditer la fiche' })).toBeVisible()
-    await page.locator('dialog.edit-game-dialog textarea').fill('Chef-d’œuvre 16-bit testé en E2E')
+    await page
+      .locator('dialog.edit-game-dialog input[type="text"]')
+      .first()
+      .fill('Super Mario World FR')
     await page.getByRole('button', { name: 'Enregistrer la fiche' }).click()
-    await expect(page.getByText('Chef-d’œuvre 16-bit testé en E2E')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Super Mario World FR' })).toBeVisible()
 
     // Verify footer is rendered
     await expect(page.getByRole('navigation', { name: 'Liens de pied de page' })).toBeVisible()
 
-    // Open Cloud Sync modal dialog and dismiss
-    await page
-      .getByRole('banner')
-      .getByRole('button', { name: /Sync Cloud|Cloud actif/ })
-      .click()
-    await expect(page.getByRole('heading', { name: 'Sync Cloud' })).toBeVisible()
-    await page.getByRole('button', { name: 'Fermer la fenêtre Sync Cloud' }).click()
-
-    // Navigate to unified player route by clicking the tile title link
-    await page.getByRole('link', { name: 'Super Mario World' }).click()
+    // Navigate to unified player route by clicking the poster link
+    await page.getByRole('link', { name: 'Super Mario World FR' }).click()
     await expect(page).toHaveURL(/\/play\/[a-f0-9]{64}$/)
     await expect(page.getByRole('link', { name: 'Retour au hub' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Saves/ })).toBeVisible()
@@ -114,7 +103,8 @@ test.describe('Games Lab V2 — CRT Lounge, BYOR Hub & Security', () => {
 
     await expect(page.getByRole('heading', { name: 'doom' })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Modifier la fiche du jeu' }).click()
+    await page.getByRole('button', { name: 'Options pour doom' }).click()
+    await page.getByRole('menuitem', { name: /Fiche & jaquette/ }).click()
     const exeSelect = page.getByLabel('Exécutable MS-DOS de démarrage')
     await expect(exeSelect).toHaveValue('DOOM/DOOM.EXE')
     await page.getByRole('button', { name: "Fermer l'édition de la fiche" }).click()

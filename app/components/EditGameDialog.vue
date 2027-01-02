@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { fetchGameInfoFromApi } from '~/composables/useLibrary'
-import type { DosCyclesPreset, LibraryGame } from '~/types/emulator'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { searchGameInfoFromApi } from '~/composables/useLibrary'
+import type {
+  CloudLibraryEntry,
+  DosCyclesPreset,
+  GameMetadataCandidate,
+  LibraryGame,
+} from '~/types/emulator'
 import { resizeImageFileToDataUrl } from '~/utils/cover-art'
 import { DEFAULT_DOS_CYCLES, DOS_CYCLES_PRESETS, DOS_PROMPT_SENTINEL } from '~/utils/dos-zip'
 
@@ -9,6 +14,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const props = defineProps<{
   game: LibraryGame | null
+  cloudLinkOptions?: CloudLibraryEntry[]
 }>()
 
 const emit = defineEmits<{
@@ -18,6 +24,9 @@ const emit = defineEmits<{
       title: string
       description: string
       coverUrl: string
+      releaseYear?: number
+      genres?: string[]
+      saveKey?: string
       dosExecutable?: string
       dosAutoexec?: string
       dosMountCdrom?: boolean
@@ -36,51 +45,81 @@ const exeSelectId = useId()
 const cyclesSelectId = useId()
 const autoexecInputId = useId()
 const cdromCheckboxId = useId()
+const saveLinkSelectId = useId()
 
 const draftTitle = ref('')
 const draftDescription = ref('')
 const draftCoverUrl = ref('')
+const draftReleaseYear = ref<number | undefined>(undefined)
+const draftGenres = ref<string[] | undefined>(undefined)
+const draftSaveKey = ref('')
 const draftDosExecutable = ref('')
 const draftDosAutoexec = ref('')
 const draftDosMountCdrom = ref(false)
 const draftDosCycles = ref<DosCyclesPreset>(DEFAULT_DOS_CYCLES)
 const uploadError = ref('')
-const isLookingUpInfo = ref(false)
+const isSearchingMetadata = ref(false)
+const searchCandidates = ref<GameMetadataCandidate[]>([])
 const lookupFeedback = ref('')
+
+const availableLinkOptions = computed(() => {
+  if (!props.game || props.game.romAvailable === false) return []
+  return (props.cloudLinkOptions ?? []).filter(
+    (entry) => entry.systemId === props.game?.systemId && entry.gameHash !== props.game?.gameHash,
+  )
+})
 
 const hydrateForm = (game: LibraryGame | null) => {
   if (!game) return
   draftTitle.value = game.title
   draftDescription.value = game.description ?? ''
   draftCoverUrl.value = game.coverUrl ?? ''
+  draftReleaseYear.value = game.releaseYear
+  draftGenres.value = game.genres ? [...game.genres] : undefined
+  draftSaveKey.value = game.saveKey ?? ''
   draftDosExecutable.value = game.dosExecutable ?? ''
   draftDosAutoexec.value = game.dosAutoexec ?? ''
   draftDosMountCdrom.value = Boolean(game.dosMountCdrom)
   draftDosCycles.value = game.dosCycles ?? DEFAULT_DOS_CYCLES
   uploadError.value = ''
+  searchCandidates.value = []
   lookupFeedback.value = ''
 }
 
-const handleLookupDescription = async () => {
-  if (!props.game || !draftTitle.value.trim() || isLookingUpInfo.value) return
-  isLookingUpInfo.value = true
+const handleSearchMetadata = async () => {
+  if (!props.game || !draftTitle.value.trim() || isSearchingMetadata.value) return
+  isSearchingMetadata.value = true
   lookupFeedback.value = ''
+  searchCandidates.value = []
+
   try {
-    const info = await fetchGameInfoFromApi(draftTitle.value.trim(), props.game.systemId)
-    if (info.found && info.description) {
-      draftDescription.value = info.description
-      if (!draftCoverUrl.value && info.thumbnailUrl) {
-        draftCoverUrl.value = info.thumbnailUrl
-      }
-      lookupFeedback.value = 'Description récupérée depuis Wikipédia.'
+    const res = await searchGameInfoFromApi(draftTitle.value.trim(), props.game.systemId, 5)
+    if (res.found && res.candidates.length > 0) {
+      searchCandidates.value = res.candidates
+      const sourceLabel = res.provider === 'igdb' ? 'IGDB' : 'Wikipédia'
+      lookupFeedback.value = `${res.candidates.length} résultat${res.candidates.length > 1 ? 's' : ''} trouvé${res.candidates.length > 1 ? 's' : ''} (${sourceLabel}) — clique sur une fiche pour l'appliquer.`
     } else {
-      lookupFeedback.value = 'Aucune fiche Wikipédia trouvée pour ce titre.'
+      lookupFeedback.value = 'Aucune fiche trouvée pour ce titre. Essaie un titre plus simple.'
     }
   } catch {
-    lookupFeedback.value = 'Impossible de contacter Wikipédia pour le moment.'
+    lookupFeedback.value = 'Impossible de contacter le service de métadonnées pour le moment.'
   } finally {
-    isLookingUpInfo.value = false
+    isSearchingMetadata.value = false
   }
+}
+
+const applyCandidate = (candidate: GameMetadataCandidate) => {
+  draftTitle.value = candidate.title
+  if (candidate.description) {
+    draftDescription.value = candidate.description
+  }
+  if (candidate.coverUrl) {
+    draftCoverUrl.value = candidate.coverUrl
+  }
+  draftReleaseYear.value = candidate.releaseYear ?? draftReleaseYear.value
+  draftGenres.value = candidate.genres ?? draftGenres.value
+  searchCandidates.value = []
+  lookupFeedback.value = `Fiche « ${candidate.title} » appliquée — pense à enregistrer.`
 }
 
 const closeDialog = () => {
@@ -110,10 +149,14 @@ const handleCoverUpload = async (event: Event) => {
 const handleSubmit = () => {
   if (!props.game || !draftTitle.value.trim()) return
   const isDosGame = props.game.systemId === 'dos'
+  const initialSaveKey = props.game.saveKey ?? ''
   emit('save', props.game.gameHash, {
     title: draftTitle.value.trim(),
     description: draftDescription.value.trim(),
     coverUrl: draftCoverUrl.value.trim(),
+    ...(draftReleaseYear.value !== undefined ? { releaseYear: draftReleaseYear.value } : {}),
+    ...(draftGenres.value && draftGenres.value.length > 0 ? { genres: draftGenres.value } : {}),
+    ...(draftSaveKey.value !== initialSaveKey ? { saveKey: draftSaveKey.value } : {}),
     ...(isDosGame
       ? {
           dosExecutable: draftDosExecutable.value || undefined,
@@ -186,14 +229,32 @@ onBeforeUnmount(() => {
     ref="dialogRef"
     v-bind="{ closedby: 'any' }"
     :aria-labelledby="titleId"
-    class="edit-game-dialog m-auto max-h-[90dvh] w-[min(94vw,30rem)] overflow-y-auto rounded-2xl border border-neon-cyan/40 bg-dark-surface p-0 text-slate-100 shadow-2xl shadow-black/80"
+    class="edit-game-dialog m-auto max-h-[90dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-2xl border border-neon-cyan/40 bg-dark-surface p-0 text-slate-100 shadow-2xl shadow-black/80"
     @close="handleDialogClose"
   >
     <div v-if="props.game" class="p-6">
       <div class="flex items-start justify-between gap-3">
-        <div>
+        <div class="min-w-0">
           <h1 :id="titleId" class="font-pixel text-sm text-neon-cyan">Éditer la fiche</h1>
-          <p class="mt-1 font-mono text-xs text-slate-400">{{ props.game.fileName }}</p>
+          <p class="mt-1 truncate font-mono text-xs text-slate-400">{{ props.game.fileName }}</p>
+          <div
+            v-if="draftReleaseYear || (draftGenres && draftGenres.length > 0)"
+            class="mt-2 flex flex-wrap items-center gap-1.5"
+          >
+            <span
+              v-if="draftReleaseYear"
+              class="rounded-md border border-slate-600/80 bg-dark px-2 py-0.5 font-mono text-[11px] text-slate-200"
+            >
+              {{ draftReleaseYear }}
+            </span>
+            <span
+              v-for="genre in draftGenres ?? []"
+              :key="genre"
+              class="rounded-md border border-neon-cyan/30 bg-neon-cyan/10 px-2 py-0.5 text-[11px] text-neon-cyan"
+            >
+              {{ genre }}
+            </span>
+          </div>
         </div>
         <button
           type="button"
@@ -210,42 +271,97 @@ onBeforeUnmount(() => {
           <label :for="titleInputId" class="block text-sm font-medium text-slate-200">
             Titre affiché
           </label>
-          <input
-            :id="titleInputId"
-            v-model="draftTitle"
-            type="text"
-            maxlength="120"
-            required
-            autofocus
-            class="mt-1.5 w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2.5 text-sm text-white focus:border-neon-cyan"
-          />
+          <div class="mt-1.5 flex gap-2">
+            <input
+              :id="titleInputId"
+              v-model="draftTitle"
+              type="text"
+              maxlength="120"
+              required
+              autofocus
+              class="min-w-0 flex-1 rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2.5 text-sm text-white focus:border-neon-cyan"
+            />
+            <button
+              type="button"
+              class="retro-btn-secondary shrink-0 px-3 py-2 text-xs text-neon-cyan"
+              :disabled="isSearchingMetadata || !draftTitle.trim()"
+              @click="handleSearchMetadata"
+            >
+              {{ isSearchingMetadata ? 'Recherche…' : '🔍 Identifier' }}
+            </button>
+          </div>
+          <p v-if="lookupFeedback" class="mt-1.5 text-xs text-slate-300">
+            {{ lookupFeedback }}
+          </p>
+
+          <!-- Multi-result metadata & cover picker (IGDB / Wikipedia) -->
+          <div
+            v-if="searchCandidates.length > 0"
+            class="mt-2.5 space-y-1.5 rounded-xl border border-neon-cyan/30 bg-dark/90 p-2"
+            role="listbox"
+            aria-label="Résultats de recherche de fiche de jeu"
+          >
+            <button
+              v-for="candidate in searchCandidates"
+              :key="candidate.id"
+              type="button"
+              role="option"
+              aria-selected="false"
+              class="flex w-full items-center gap-3 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-neon-cyan/50 hover:bg-dark-surface"
+              @click="applyCandidate(candidate)"
+            >
+              <div
+                class="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-700 bg-dark-surface"
+              >
+                <img
+                  v-if="candidate.coverUrl"
+                  :src="candidate.coverUrl"
+                  :alt="`Jaquette de ${candidate.title}`"
+                  class="h-full w-full object-cover"
+                />
+                <span v-else class="font-mono text-[10px] text-slate-500">N/A</span>
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="truncate text-sm font-medium text-white">
+                    {{ candidate.title }}
+                  </span>
+                  <span
+                    v-if="candidate.releaseYear"
+                    class="shrink-0 font-mono text-[11px] text-slate-400"
+                  >
+                    {{ candidate.releaseYear }}
+                  </span>
+                  <span
+                    class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-neon-cyan"
+                  >
+                    {{ candidate.source === 'igdb' ? 'IGDB' : 'Wiki' }}
+                  </span>
+                </div>
+                <p v-if="candidate.genres?.length" class="truncate text-[11px] text-slate-400">
+                  {{ candidate.genres.join(' · ') }}
+                </p>
+                <p v-if="candidate.description" class="mt-0.5 line-clamp-2 text-xs text-slate-300">
+                  {{ candidate.description }}
+                </p>
+              </div>
+            </button>
+          </div>
         </div>
 
         <div>
-          <div class="flex items-center justify-between gap-2">
-            <label :for="descInputId" class="block text-sm font-medium text-slate-200">
-              Description du jeu
-            </label>
-            <button
-              type="button"
-              class="retro-btn-secondary px-2.5 py-1 text-xs text-neon-cyan"
-              :disabled="isLookingUpInfo || !draftTitle.trim()"
-              @click="handleLookupDescription"
-            >
-              {{ isLookingUpInfo ? 'Recherche...' : '✨ Wikipédia' }}
-            </button>
-          </div>
+          <label :for="descInputId" class="block text-sm font-medium text-slate-200">
+            Description du jeu
+          </label>
           <textarea
             :id="descInputId"
             v-model="draftDescription"
             rows="3"
             maxlength="320"
-            placeholder="Synopsis ou résumé du jeu (rempli automatiquement via Wikipédia si trouvé)..."
+            placeholder="Synopsis ou résumé du jeu…"
             class="mt-1.5 w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:border-neon-cyan"
           />
-          <p v-if="lookupFeedback" class="mt-1 text-xs text-slate-400">
-            {{ lookupFeedback }}
-          </p>
         </div>
 
         <div class="space-y-2">
@@ -273,7 +389,7 @@ onBeforeUnmount(() => {
                 v-if="draftCoverUrl"
                 type="button"
                 class="retro-btn-secondary px-2.5 py-1 text-xs text-slate-300"
-                title="Revenir à la détection automatique Libretro"
+                title="Revenir à la détection automatique"
                 @click="draftCoverUrl = ''"
               >
                 Auto
@@ -285,7 +401,7 @@ onBeforeUnmount(() => {
             :id="coverInputId"
             v-model="draftCoverUrl"
             type="text"
-            placeholder="Laisser vide pour la jaquette auto Libretro, ou coller une URL"
+            placeholder="Laisser vide pour la jaquette auto, ou coller une URL"
             class="w-full rounded-xl border border-slate-600/70 bg-dark px-3.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-neon-cyan"
           />
 
@@ -367,6 +483,37 @@ onBeforeUnmount(() => {
               class="mt-1 w-full rounded-xl border border-slate-600/70 bg-dark px-3 py-2 font-mono text-xs text-white placeholder:text-slate-500 focus:border-neon-cyan"
             />
           </div>
+        </div>
+
+        <div
+          v-if="availableLinkOptions.length > 0 || props.game.saveKey"
+          class="space-y-2 rounded-xl border border-sky-400/30 bg-sky-500/5 p-3.5"
+        >
+          <label :for="saveLinkSelectId" class="block text-xs font-medium text-sky-200">
+            Continuité des sauvegardes cloud (PC ↔ mobile)
+          </label>
+          <select
+            :id="saveLinkSelectId"
+            v-model="draftSaveKey"
+            class="w-full rounded-xl border border-slate-600/70 bg-dark px-3 py-2 text-xs text-slate-100 focus:border-neon-cyan"
+          >
+            <option value="">Sauvegardes propres à ce fichier</option>
+            <option
+              v-for="entry in availableLinkOptions"
+              :key="entry.gameHash"
+              :value="entry.gameHash"
+            >
+              Lié à : {{ entry.title }}
+              {{
+                entry.cloudSaveSlots?.length
+                  ? `(${entry.cloudSaveSlots.length} save${entry.cloudSaveSlots.length > 1 ? 's' : ''})`
+                  : ''
+              }}
+            </option>
+          </select>
+          <p class="text-[11px] text-slate-400">
+            Associe cette ROM ou archive à une fiche cloud existante si le fichier diffère entre ton PC et ton téléphone.
+          </p>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
