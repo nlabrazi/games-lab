@@ -256,6 +256,7 @@ export const importRomFile = async (
         title: formatGameTitle(titleSourceName),
         description: '',
         descriptionChecked: false,
+        metadataValidated: false,
         fileName: targetFileName,
         systemId,
         sizeBytes: bytes.byteLength,
@@ -311,6 +312,7 @@ export const updateLibraryGame = async (
       | 'title'
       | 'description'
       | 'descriptionChecked'
+      | 'metadataValidated'
       | 'coverUrl'
       | 'fallbackCoverUrl'
       | 'releaseYear'
@@ -328,6 +330,7 @@ export const updateLibraryGame = async (
       | 'dosShortcuts'
     >
   >,
+  options: { preserveUpdatedAt?: boolean } = {},
 ): Promise<LibraryGame | null> => {
   const db = await openGamesLabDb()
   try {
@@ -348,7 +351,9 @@ export const updateLibraryGame = async (
         const updated: LibraryGame = {
           ...existing,
           ...patch,
-          updatedAt: new Date().toISOString(),
+          updatedAt: options.preserveUpdatedAt
+            ? (existing.updatedAt ?? new Date().toISOString())
+            : new Date().toISOString(),
           saveKey:
             patch.saveKey !== undefined
               ? patch.saveKey.trim() && patch.saveKey.trim() !== existing.gameHash
@@ -364,6 +369,16 @@ export const updateLibraryGame = async (
             patch.fallbackCoverUrl !== undefined
               ? patch.fallbackCoverUrl.trim() || undefined
               : existing.fallbackCoverUrl,
+        }
+        // Strip Vue reactive Proxies from nested arrays/objects before IndexedDB structuredClone
+        if (updated.genres) {
+          updated.genres = [...updated.genres]
+        }
+        if (updated.dosExecutables) {
+          updated.dosExecutables = [...updated.dosExecutables]
+        }
+        if (updated.dosShortcuts) {
+          updated.dosShortcuts = updated.dosShortcuts.map((shortcut) => ({ ...shortcut }))
         }
         result = updated
         const putReq = store.put(updated)

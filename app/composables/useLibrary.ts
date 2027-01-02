@@ -5,6 +5,7 @@ import type {
   DosCustomShortcut,
   DosCyclesPreset,
   DosMouseMode,
+  GameCatalogEntry,
   GameMetadataCandidate,
   LibraryGame,
   StorageUsageEstimate,
@@ -55,7 +56,23 @@ export interface GameSearchApiResponse {
   candidates: GameMetadataCandidate[]
 }
 
-const MAX_SYNC_COVER_LENGTH = 60_000
+const MAX_SYNC_COVER_LENGTH = 720_000
+
+const isLocalServerCoverUrl = (url?: string): boolean => Boolean(url?.startsWith('/api/covers/'))
+
+const isMetadataConsideredValidated = (
+  game: Pick<
+    LibraryGame,
+    'metadataValidated' | 'coverUrl' | 'description' | 'releaseYear' | 'genres'
+  >,
+): boolean =>
+  Boolean(
+    game.metadataValidated ||
+      game.coverUrl ||
+      (game.description?.trim() && !isLegacySystemBlurb(game.description)) ||
+      game.releaseYear !== undefined ||
+      (game.genres && game.genres.length > 0),
+  )
 
 const LEGACY_SYSTEM_BLURB_PATTERNS = [
   'mGBA avec gâchettes',
@@ -104,6 +121,21 @@ export const searchGameInfoFromApi = async (
   return (await response.json()) as GameSearchApiResponse
 }
 
+export const fetchCatalogEntryFromApi = async (
+  gameHash: string,
+): Promise<GameCatalogEntry | null> => {
+  try {
+    const response = await fetch(`/api/catalog/${encodeURIComponent(gameHash)}`, {
+      cache: 'no-store',
+    })
+    if (!response.ok) return null
+    const data = (await response.json()) as { found?: boolean; entry?: GameCatalogEntry | null }
+    return data.found && data.entry ? data.entry : null
+  } catch {
+    return null
+  }
+}
+
 const toCloudPayload = (
   game: LibraryGame,
   existingCloudByKey?: Map<string, CloudLibraryEntry>,
@@ -132,6 +164,7 @@ const toCloudPayload = (
         : undefined,
     releaseYear: game.releaseYear,
     genres: game.genres,
+    metadataValidated: isMetadataConsideredValidated(game),
     favorite: game.favorite,
     addedAt: game.addedAt,
     lastPlayedAt: game.lastPlayedAt,
@@ -185,7 +218,8 @@ const mergeLocalAndCloudGames = (
       gameHash: cloud.gameHash,
       title: cloud.title,
       description: cloud.description ?? '',
-      descriptionChecked: Boolean(cloud.description),
+      descriptionChecked: Boolean(cloud.description || cloud.metadataValidated),
+      metadataValidated: cloud.metadataValidated,
       coverUrl: cloud.coverUrl,
       fallbackCoverUrl: cloud.fallbackCoverUrl,
       releaseYear: cloud.releaseYear,
@@ -239,6 +273,48 @@ export const useLibrary = () => {
     games.value = mergeLocalAndCloudGames(localGames.value, cloudHistory.value)
   }
 
+  const adoptLocalizedServerCovers = async (
+    remoteEntries: readonly CloudLibraryEntry[],
+  ): Promise<boolean> => {
+    const remoteByAnyHash = new Map<string, CloudLibraryEntry>()
+    for (const remote of remoteEntries) {
+      remoteByAnyHash.set(remote.gameHash, remote)
+      for (const alias of remote.linkedHashes ?? []) {
+        remoteByAnyHash.set(alias, remote)
+      }
+    }
+
+    let localChanged = false
+    for (const local of localGames.value) {
+      const remote =
+        remoteByAnyHash.get(resolveSaveKey(local)) ?? remoteByAnyHash.get(local.gameHash)
+      if (!remote) continue
+
+      const upgradeCover =
+        isLocalServerCoverUrl(remote.coverUrl) && local.coverUrl !== remote.coverUrl
+      const upgradeFallback =
+        isLocalServerCoverUrl(remote.fallbackCoverUrl) &&
+        local.fallbackCoverUrl !== remote.fallbackCoverUrl
+
+      if (upgradeCover || upgradeFallback) {
+        await updateLibraryGame(
+          local.gameHash,
+          {
+            ...(upgradeCover ? { coverUrl: remote.coverUrl } : {}),
+            ...(upgradeFallback ? { fallbackCoverUrl: remote.fallbackCoverUrl } : {}),
+          },
+          { preserveUpdatedAt: true },
+        )
+        localChanged = true
+      }
+    }
+
+    if (localChanged) {
+      localGames.value = await listLibraryGames()
+    }
+    return localChanged
+  }
+
   const pushMetadataToCloud = async (items: LibraryGame[]): Promise<void> => {
     if (import.meta.server || !cloudAuthenticated.value || items.length === 0) return
     try {
@@ -252,6 +328,7 @@ export const useLibrary = () => {
         const data = (await response.json()) as { games?: CloudLibraryEntry[] }
         if (Array.isArray(data.games)) {
           cloudHistory.value = data.games
+          await adoptLocalizedServerCovers(data.games)
           rebuildMergedGames()
         }
       }
@@ -282,6 +359,7 @@ export const useLibrary = () => {
       const updated = await updateLibraryGame(game.gameHash, {
         description: nextDescription,
         descriptionChecked: true,
+        metadataValidated: info.found ? true : latest.metadataValidated,
         coverUrl: nextCoverUrl,
         fallbackCoverUrl: resolvedCover ?? latest.fallbackCoverUrl,
         releaseYear: latest.releaseYear ?? info.releaseYear,
@@ -364,30 +442,47 @@ export const useLibrary = () => {
         const remoteUpdated = Date.parse(remote.updatedAt) || 0
         const localUpdatedMs =
           Date.parse(local.updatedAt ?? local.lastPlayedAt ?? local.addedAt) || 0
+        const remoteHasValidatedMetadata = Boolean(
+          remote.metadataValidated || remote.coverUrl || remote.description,
+        )
+        const localIsUnvalidated = !isMetadataConsideredValidated(local)
+        const shouldAdoptRemoteMetadata =
+          remoteUpdated > localUpdatedMs || (remoteHasValidatedMetadata && localIsUnvalidated)
+        const shouldUpgradeLocalCover =
+          isLocalServerCoverUrl(remote.coverUrl) && local.coverUrl !== remote.coverUrl
 
-        if (needsSaveKeyLink || remoteUpdated > localUpdatedMs) {
-          await updateLibraryGame(local.gameHash, {
-            ...(needsSaveKeyLink ? { saveKey: remote.gameHash } : {}),
-            ...(remoteUpdated > localUpdatedMs
-              ? {
-                  title: remote.title,
-                  description: remote.description ?? local.description,
-                  coverUrl: remote.coverUrl ?? local.coverUrl,
-                  fallbackCoverUrl: remote.fallbackCoverUrl ?? local.fallbackCoverUrl,
-                  releaseYear: remote.releaseYear ?? local.releaseYear,
-                  genres: remote.genres ?? local.genres,
-                  favorite: remote.favorite,
-                  lastPlayedAt: remote.lastPlayedAt ?? local.lastPlayedAt,
-                  playTimeSeconds: Math.max(local.playTimeSeconds, remote.playTimeSeconds),
-                  dosExecutable: remote.dosExecutable ?? local.dosExecutable,
-                  dosAutoexec: remote.dosAutoexec ?? local.dosAutoexec,
-                  dosMountCdrom: remote.dosMountCdrom ?? local.dosMountCdrom,
-                  dosCycles: remote.dosCycles ?? local.dosCycles,
-                  dosMouseMode: remote.dosMouseMode ?? local.dosMouseMode,
-                  dosShortcuts: remote.dosShortcuts ?? local.dosShortcuts,
-                }
-              : {}),
-          })
+        if (needsSaveKeyLink || shouldAdoptRemoteMetadata || shouldUpgradeLocalCover) {
+          await updateLibraryGame(
+            local.gameHash,
+            {
+              ...(needsSaveKeyLink ? { saveKey: remote.gameHash } : {}),
+              ...(shouldUpgradeLocalCover ? { coverUrl: remote.coverUrl } : {}),
+              ...(shouldAdoptRemoteMetadata
+                ? {
+                    title: remote.title,
+                    description: remote.description ?? local.description,
+                    descriptionChecked:
+                      Boolean(remote.description || remote.metadataValidated) ||
+                      local.descriptionChecked,
+                    metadataValidated: remoteHasValidatedMetadata || local.metadataValidated,
+                    coverUrl: remote.coverUrl ?? local.coverUrl,
+                    fallbackCoverUrl: remote.fallbackCoverUrl ?? local.fallbackCoverUrl,
+                    releaseYear: remote.releaseYear ?? local.releaseYear,
+                    genres: remote.genres ?? local.genres,
+                    favorite: remote.favorite,
+                    lastPlayedAt: remote.lastPlayedAt ?? local.lastPlayedAt,
+                    playTimeSeconds: Math.max(local.playTimeSeconds, remote.playTimeSeconds),
+                    dosExecutable: remote.dosExecutable ?? local.dosExecutable,
+                    dosAutoexec: remote.dosAutoexec ?? local.dosAutoexec,
+                    dosMountCdrom: remote.dosMountCdrom ?? local.dosMountCdrom,
+                    dosCycles: remote.dosCycles ?? local.dosCycles,
+                    dosMouseMode: remote.dosMouseMode ?? local.dosMouseMode,
+                    dosShortcuts: remote.dosShortcuts ?? local.dosShortcuts,
+                  }
+                : {}),
+            },
+            { preserveUpdatedAt: !shouldAdoptRemoteMetadata },
+          )
           localUpdated = true
         }
       }
@@ -469,11 +564,19 @@ export const useLibrary = () => {
     exactHashMatch = false,
   ): Promise<LibraryGame> => {
     const targetSaveKey = targetEntry.gameHash
+    const targetHasMetadata = Boolean(
+      targetEntry.metadataValidated ||
+        targetEntry.coverUrl ||
+        targetEntry.description ||
+        targetEntry.releaseYear !== undefined ||
+        (targetEntry.genres && targetEntry.genres.length > 0),
+    )
     const merged = await updateLibraryGame(localGame.gameHash, {
       saveKey: localGame.gameHash === targetSaveKey ? '' : targetSaveKey,
       title: targetEntry.title || localGame.title,
       description: targetEntry.description ?? localGame.description ?? '',
-      descriptionChecked: Boolean(targetEntry.description) || localGame.descriptionChecked,
+      descriptionChecked: targetHasMetadata || localGame.descriptionChecked,
+      metadataValidated: targetHasMetadata || localGame.metadataValidated,
       coverUrl: targetEntry.coverUrl ?? localGame.coverUrl ?? '',
       fallbackCoverUrl: targetEntry.fallbackCoverUrl ?? localGame.fallbackCoverUrl ?? '',
       releaseYear: targetEntry.releaseYear ?? localGame.releaseYear,
@@ -499,6 +602,38 @@ export const useLibrary = () => {
     return merged ?? localGame
   }
 
+  const applyCatalogEntryToLocalGame = async (
+    localGame: LibraryGame,
+    catalogEntry: GameCatalogEntry,
+  ): Promise<LibraryGame> => {
+    const exactHashMatch = catalogEntry.gameHash === localGame.gameHash
+    const merged = await updateLibraryGame(localGame.gameHash, {
+      saveKey: exactHashMatch ? '' : catalogEntry.gameHash,
+      title: catalogEntry.title || localGame.title,
+      description: catalogEntry.description ?? localGame.description ?? '',
+      descriptionChecked: true,
+      metadataValidated: true,
+      coverUrl: catalogEntry.coverUrl ?? localGame.coverUrl ?? '',
+      fallbackCoverUrl: catalogEntry.fallbackCoverUrl ?? localGame.fallbackCoverUrl ?? '',
+      releaseYear: catalogEntry.releaseYear ?? localGame.releaseYear,
+      genres: catalogEntry.genres ?? localGame.genres,
+      dosExecutable: exactHashMatch
+        ? (catalogEntry.dosExecutable ?? localGame.dosExecutable)
+        : (localGame.dosExecutable ?? catalogEntry.dosExecutable),
+      dosAutoexec: exactHashMatch
+        ? (catalogEntry.dosAutoexec ?? localGame.dosAutoexec)
+        : localGame.dosAutoexec,
+      dosMountCdrom: exactHashMatch
+        ? (catalogEntry.dosMountCdrom ?? localGame.dosMountCdrom)
+        : localGame.dosMountCdrom,
+      dosCycles: catalogEntry.dosCycles ?? localGame.dosCycles,
+      dosMouseMode: catalogEntry.dosMouseMode ?? localGame.dosMouseMode,
+      dosShortcuts: catalogEntry.dosShortcuts ?? localGame.dosShortcuts,
+    })
+
+    return merged ?? localGame
+  }
+
   const importFiles = async (
     files: FileList | File[],
     forcedSystemId?: SystemId,
@@ -514,21 +649,32 @@ export const useLibrary = () => {
       for (const file of preparedFiles) {
         try {
           let game = await importRomFile(file, forcedSystemId)
-          if (cloudAuthenticated.value && cloudHistory.value.length > 0) {
-            const aliasMatch = findExactCloudAliasMatch(game.gameHash, cloudHistory.value)
-            if (aliasMatch && aliasMatch.gameHash !== game.gameHash) {
-              game = await applyCloudLinkToLocalGame(game, aliasMatch, false)
+          if (cloudAuthenticated.value) {
+            const aliasMatch =
+              cloudHistory.value.length > 0
+                ? findExactCloudAliasMatch(game.gameHash, cloudHistory.value)
+                : null
+            if (aliasMatch) {
+              const exactHashMatch = aliasMatch.gameHash === game.gameHash
+              game = await applyCloudLinkToLocalGame(game, aliasMatch, exactHashMatch)
               readyToPush.push(game)
-            } else if (!aliasMatch) {
-              const suggestions = findSuggestedCloudMatches(game, cloudHistory.value, 1)
-              const topCandidate = suggestions[0]
-              if (topCandidate) {
-                linkSuggestions.push({ localGame: game, candidate: topCandidate })
-              } else {
-                readyToPush.push(game)
-              }
             } else {
-              readyToPush.push(game)
+              const catalogMatch = await fetchCatalogEntryFromApi(game.gameHash)
+              if (catalogMatch) {
+                game = await applyCatalogEntryToLocalGame(game, catalogMatch)
+                readyToPush.push(game)
+              } else {
+                const suggestions =
+                  cloudHistory.value.length > 0
+                    ? findSuggestedCloudMatches(game, cloudHistory.value, 1)
+                    : []
+                const topCandidate = suggestions[0]
+                if (topCandidate) {
+                  linkSuggestions.push({ localGame: game, candidate: topCandidate })
+                } else {
+                  readyToPush.push(game)
+                }
+              }
             }
           } else {
             readyToPush.push(game)
@@ -722,6 +868,7 @@ export const useLibrary = () => {
         ...current,
         ...details,
         coverUrl: details.coverUrl.trim() || undefined,
+        metadataValidated: true,
         updatedAt: now,
       }
       cloudHistory.value = cloudHistory.value.map((entry) =>
@@ -735,6 +882,7 @@ export const useLibrary = () => {
     const updated = await updateLibraryGame(gameHash, {
       ...details,
       descriptionChecked: true,
+      metadataValidated: true,
     })
     await refreshLibrary()
     if (updated) {
